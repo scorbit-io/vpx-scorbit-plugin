@@ -1570,16 +1570,17 @@ void HideStatusBanner()
    FollowBanner();
 }
 
-void TickStatusBanner(bool release)
+bool TickStatusBanner(bool release)
 {
    if (release)
    {
       CloseBanner();
-      return;
+      return false;
    }
    if (bannerUp && Clock::now() >= bannerUntil)
       bannerUp = false;
-   FollowBanner();
+   const bool up = bannerUp;
+   return !FollowBanner() && up;
 }
 
 const char* StatusBannerUnavailable()

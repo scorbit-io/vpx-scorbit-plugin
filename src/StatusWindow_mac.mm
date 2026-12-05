@@ -513,13 +513,14 @@ void HideStatusBanner()
       [bannerPanel orderOut:nil];
 }
 
-void TickStatusBanner(bool release)
+// A laid-out panel can't fail mid-display, so nothing is ever handed to VPX's notice here.
+bool TickStatusBanner(bool release)
 {
    if (release)
    {
       bannerUp = false;
       if (bannerPanel == nil)
-         return;
+         return false;
       @autoreleasepool
       {
          [bannerPanel orderOut:nil];
@@ -533,12 +534,12 @@ void TickStatusBanner(bool release)
       }
       // Commit now: the run loop's own commit comes after VPX has unloaded the dylib.
       [CATransaction flush];
-      return;
+      return false;
    }
    if (bannerUp && std::chrono::steady_clock::now() >= bannerUntil)
       bannerUp = false;
    if (bannerPanel == nil)
-      return;
+      return false;
    // Up only while VPX is in front; back on return if the alert is still current.
    const bool want = bannerUp && [NSApp isActive];
    if (want)
@@ -558,6 +559,7 @@ void TickStatusBanner(bool release)
       [bannerPanel orderFrontRegardless];
    else if (!want && bannerPanel.visible)
       [bannerPanel orderOut:nil];
+   return false;
 }
 
 }

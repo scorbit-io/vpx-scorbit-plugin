@@ -914,7 +914,7 @@ void HideStatusBanner()
    HideBannerWindow();
 }
 
-void TickStatusBanner(bool release)
+bool TickStatusBanner(bool release)
 {
    if (release)
    {
@@ -928,11 +928,15 @@ void TickStatusBanner(bool release)
       bannerClass = 0;
       bannerDrawn = false;
       bannerShownNow = false;
-      return;
+      return false;
    }
    if (bannerUp && Clock::now() >= bannerUntil)
       bannerUp = false;
-   FollowBanner();
+   // A redraw that failed mid-display gives the alert up rather than retry it every tick.
+   if (FollowBanner())
+      return false;
+   bannerUp = false;
+   return true;
 }
 
 const char* StatusBannerBlocked(const std::string& prefPath)

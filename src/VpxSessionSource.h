@@ -99,6 +99,9 @@ public:
    // haveStatus false before the session's first Status.
    const StatusRecord& ScriptStatus();
    ReadBackState& ScriptReadBack();
+   // API thread: the banner lost the alert it was showing (TickStatusBanner), so VPX's notice shows
+   // the rest of its lifetime.
+   void BannerLost(std::chrono::steady_clock::time_point now);
    // The request's id, or 0 when no daemon can answer it now.
    uint32_t ScriptRequestTopScores(const Wire::TopScoresRequest& request)
    {
@@ -209,6 +212,8 @@ private:
    std::chrono::steady_clock::time_point m_noticePostedAt { }; // VPX's notice, as the handle
    bool m_bannerBlocked = false; // no window can cover VPX's display mode, read at table start
    bool m_bannerUnavailableLogged = false;
+   std::string m_bannerAlert;                         // the text the banner shows, empty when none
+   std::chrono::steady_clock::time_point m_bannerShownAt { };
    StatusRecord m_scriptStatus;                    // API thread only
    std::unique_ptr<StatusRecord> m_statusPending;  // taken for the script, not yet shown to the notifier
 
