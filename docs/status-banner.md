@@ -105,6 +105,12 @@ The banner can't show in these cases:
     path, and uses VPX's notice whenever the DirectX 9 build runs with value 2.
   - The BGFX builds have no exclusive mode.
 
+If the banner fails while it shows an alert, the rest of that alert's lifetime goes to VPX's notice,
+which is then taken down as the banner would have been (SB-7281). On Windows that is a redraw that
+fails, for example when the playfield resizes as GDI fails, and the next alert tries the banner
+again. On X11 it is the banner's connection closing, after which VPX's notice is used for the
+plugin's life. On macOS a laid-out panel can't fail.
+
 A new setting, `StatusBanner`, chooses the surface: 1 the banner (default), 0 VPX's notice always.
 A player who sees no alerts in a mode this note did not foresee can set 0.
 

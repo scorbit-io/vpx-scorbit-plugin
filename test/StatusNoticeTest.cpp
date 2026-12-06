@@ -600,6 +600,14 @@ void TestBanner()
    CHECK_MSG((BannerFor("[!x] odd").icon == BannerIcon::Info), "only the three markers count");
 
    CHECK(BANNER_TEXT_HEIGHT == 20);  // 1.5 times VPX's 13
+
+   const auto shown = std::chrono::steady_clock::now();
+   const std::chrono::milliseconds life = StatusNotifier::NOTICE_LIFETIME;
+   CHECK(BannerRemainingMs(shown, shown, life) == 5000);
+   CHECK(BannerRemainingMs(shown, shown + std::chrono::milliseconds(1200), life) == 3800);
+   CHECK_MSG(BannerRemainingMs(shown, shown + std::chrono::microseconds(4999001), life) == 1, "rounded up, never 0 while up");
+   CHECK(BannerRemainingMs(shown, shown + life, life) == 0);
+   CHECK(BannerRemainingMs(shown, shown + std::chrono::seconds(9), life) == 0);
 }
 
 }

@@ -132,11 +132,13 @@ static bool statusUnavailableLogged = false;
 // settings mid-game; called every tick, so a change applies within one.
 static void ApplyStatusWindow()
 {
-   TickStatusBanner(false);
+   const auto now = std::chrono::steady_clock::now();
+   const bool bannerLost = TickStatusBanner(false);
    if (vpxSession == nullptr)
       return;
+   if (bannerLost)
+      vpxSession->BannerLost(now);
    // Followed while hidden too, so the light never comes back showing a stale state.
-   const auto now = std::chrono::steady_clock::now();
    const StatusRecord& record = vpxSession->ScriptStatus();
    statusLight = LightFor(record, now, statusLight);
    const int corner = (vpxSession->PlayerRunning() && setShowStatus_Get()) ? setStatusCorner_Get() : 0;

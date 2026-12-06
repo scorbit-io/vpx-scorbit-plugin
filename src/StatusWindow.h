@@ -33,12 +33,14 @@ bool StatusBannerSupported();
 bool ShowStatusBanner(const BannerText& text, double lifetimeSeconds);
 void HideStatusBanner();
 // Every tick: hides it once its lifetime is over, and while VPX is not active. release: at unload.
-void TickStatusBanner(bool release);
+// True when an alert still in its lifetime could no longer be shown: it is dropped, and the caller
+// shows the rest of it as VPX's notice.
+bool TickStatusBanner(bool release);
 #else
 inline bool StatusBannerSupported() { return false; }
 inline bool ShowStatusBanner(const BannerText&, double) { return false; }
 inline void HideStatusBanner() { }
-inline void TickStatusBanner(bool) { }
+inline bool TickStatusBanner(bool) { return false; }
 #endif
 
 // Why no banner can show for this table, or nullptr: VPX's DirectX 9 build in exclusive

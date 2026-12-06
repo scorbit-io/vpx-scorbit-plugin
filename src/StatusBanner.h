@@ -4,6 +4,7 @@
 
 // The status alert banner's content and size (docs/status-banner.md), the same on every platform.
 
+#include <chrono>
 #include <string>
 #include <string_view>
 
@@ -47,5 +48,15 @@ inline constexpr double BANNER_TEXT_HEIGHT = 20;
 inline constexpr double BANNER_MAX_WIDTH = 0.6;  // of the playfield window's width
 inline constexpr int BANNER_MAX_LINES = 3;       // a longer text is cut with an ellipsis
 inline constexpr double BANNER_TOP = 0.25;       // the banner's top, down from the playfield window's top
+
+// What is left of an alert shown at shownAt, in milliseconds rounded up, or 0 once it is over: how
+// long VPX's notice shows an alert the banner lost mid-display.
+inline int BannerRemainingMs(std::chrono::steady_clock::time_point shownAt, std::chrono::steady_clock::time_point now,
+   std::chrono::milliseconds lifetime)
+{
+   const auto left = shownAt + lifetime - now;
+   return left > std::chrono::steady_clock::duration::zero()
+      ? static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(left).count()) : 0;
+}
 
 }
