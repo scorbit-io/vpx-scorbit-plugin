@@ -436,7 +436,7 @@ static void LayoutBanner(const BannerText& banner, NSRect area, NSScreen* screen
    const CGFloat boxHeight = pad + inner + pad;
    bannerField.frame = NSMakeRect(pad + icon + pad, pad + (inner - fit.height) / 2, fit.width, fit.height);
    [bannerPanel setContentSize:NSMakeSize(width, boxHeight)];
-   const CGFloat top = NSMaxY(area) - BANNER_TOP * NSHeight(area);
+   const CGFloat top = NSMaxY(area) - BannerTopOffset(NSHeight(area), boxHeight, BANNER_GAP);
    [bannerPanel setFrameOrigin:NSMakePoint(std::round(NSMidX(area) - width / 2), std::round(top - boxHeight))];
 
    // The icon sits level with the first line: a yellow triangle for a problem, else a white disc.

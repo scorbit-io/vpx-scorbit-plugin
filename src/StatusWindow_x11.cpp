@@ -1096,7 +1096,8 @@ public:
       }
       if (!laidOut || area.w != laidOutWidth)
          Layout(area.w);
-      const Rect at { area.x + (area.w - size.w) / 2, area.y + static_cast<int>(std::lround(BANNER_TOP * area.h)), size.w, size.h };
+      const Rect at { area.x + (area.w - size.w) / 2, area.y + static_cast<int>(std::lround(BannerTopOffset(area.h, size.h, BANNER_GAP * scale))),
+         size.w, size.h };
       if (!(at == placed))
       {
          const uint32_t geometry[] = { static_cast<uint32_t>(at.x), static_cast<uint32_t>(at.y), static_cast<uint32_t>(at.w),

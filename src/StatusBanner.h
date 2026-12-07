@@ -4,6 +4,7 @@
 
 // The status alert banner's content and size (docs/status-banner.md), the same on every platform.
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <string_view>
@@ -47,7 +48,15 @@ inline constexpr double BANNER_TEXT_HEIGHT = 20;
 
 inline constexpr double BANNER_MAX_WIDTH = 0.6;  // of the playfield window's width
 inline constexpr int BANNER_MAX_LINES = 3;       // a longer text is cut with an ellipsis
-inline constexpr double BANNER_TOP = 0.25;       // the banner's top, down from the playfield window's top
+inline constexpr double VPX_NOTICE_TOP = 0.25;   // VPX stacks its notices down from here, of the playfield window's height
+inline constexpr double BANNER_GAP = 10;         // DIPs between the banner's bottom and VPX's first notice
+
+// The banner's top, down from the playfield window's top, in the units of the arguments. Its bottom
+// sits a gap above VPX's notices, so a taller banner grows upward and never covers one (SB-7337).
+inline double BannerTopOffset(double areaHeight, double bannerHeight, double gap)
+{
+   return std::max(0.0, VPX_NOTICE_TOP * areaHeight - gap - bannerHeight);
+}
 
 // What is left of an alert shown at shownAt, in milliseconds rounded up, or 0 once it is over: how
 // long VPX's notice shows an alert the banner lost mid-display.

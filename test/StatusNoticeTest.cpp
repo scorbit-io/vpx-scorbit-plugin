@@ -610,6 +610,24 @@ void TestBanner()
    CHECK(BannerRemainingMs(shown, shown + std::chrono::seconds(9), life) == 0);
 }
 
+// VPX's notices stack down from a quarter of the playfield window: the banner ends a gap above that
+// line whatever its height, so it never covers one.
+void TestBannerSitsAboveVpxNotices()
+{
+   CHECK(VPX_NOTICE_TOP == 0.25);
+   // 1080-high window, 1x: line at 270, gap 10.
+   for (const double h : { 30.0, 56.0, 82.0 })  // one, two and three lines
+   {
+      const double top = BannerTopOffset(1080, h, BANNER_GAP);
+      CHECK_MSG(top + h == 260, "bottom a gap above the line");
+      CHECK(top + h < VPX_NOTICE_TOP * 1080);
+   }
+   // 2160-high window at 2x: gap and banner scale, the line moves with the window.
+   CHECK(BannerTopOffset(2160, 164, BANNER_GAP * 2) == 540 - 20 - 164);
+   CHECK_MSG(BannerTopOffset(200, 82, BANNER_GAP) == 0, "never above the window: clamped to its top");
+   CHECK(BannerTopOffset(0, 82, BANNER_GAP) == 0);
+}
+
 }
 
 int main()
@@ -643,5 +661,6 @@ int main()
    TestDescribeEarlier();
    TestPinMameHint();
    TestBanner();
+   TestBannerSitsAboveVpxNotices();
    return ScorbitTest::Summary("status_notice_test");
 }
