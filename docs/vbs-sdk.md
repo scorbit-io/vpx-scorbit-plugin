@@ -6,7 +6,7 @@ plugin bundles a pinned release (`cmake/scorbit_binding.cmake`) and installs it 
 ## What it is
 
 A table script reports its game to Scorbit through the native `Scorbit.Table` object the plugin
-provides (README, "Table scripts"). Used directly, that object takes boilerplate on every call:
+provides ([table-scripts.md](table-scripts.md)). Used directly, that object takes boilerplate on every call:
 create it guarded, check `IsObject`, guard each call. The **Scorbit SDK for VBScript** is the layer
 table authors use instead: a binding of `scorbit_sdk`, kept and released in the `scorbit_sdk`
 repo beside its other language bindings, MIT licensed as the SDK is, and documented there as the

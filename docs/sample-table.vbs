@@ -2,7 +2,7 @@
 '
 ' It identifies the table to Scorbit, reports the game, exposes the gameplay settings as VPX
 ' Table Options, and reads Scorbit's state back from a timer. Every use of Scorbit is guarded,
-' so the table still runs on a VPX without the plugin. See "Table scripts" in the README.
+' so the table still runs on a VPX without the plugin. See docs/table-scripts.md.
 '
 ' The table needs:
 '   - the table object named Table1 (rename the event subs if yours differs);
