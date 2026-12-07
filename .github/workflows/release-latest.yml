@@ -1,0 +1,54 @@
+name: Release latest
+
+# Publishing a draft release ships it: this points cdn.scorbit.io/downloads/vpx-scorbit-plugin/
+# latest/manifest.json, which the installer reads, at that release (SB-7349). release.yml has
+# already written the version's folder on the tag; this copies its manifest.json, once it matches the
+# one attached to the published release. A prerelease does not move latest/.
+#
+# No checkout and no repository code: the job reads only the published release's own assets and the
+# CDN. A release event runs at refs/tags/<tag>, so the plugin-signing environment's v* tag policy
+# admits it.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  latest:
+    if: ${{ !github.event.release.prerelease }}
+    environment: plugin-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Point latest/ at this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PLUGIN_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PLUGIN_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          AWS_DEFAULT_REGION: auto
+          # R2 rejects the checksum headers newer AWS CLIs send by default.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          BUCKET: scorbit
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] && [ -n "$R2_ENDPOINT" ] \
+            || { echo "::error::R2 upload secrets are incomplete"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG is not a vX.Y.Z release"; exit 1; }
+          v="${TAG#v}"
+          cd "$RUNNER_TEMP"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern manifest.json --dir release
+          aws s3 cp "s3://$BUCKET/downloads/vpx-scorbit-plugin/$v/manifest.json" cdn-manifest.json \
+            --endpoint-url "$R2_ENDPOINT" --no-progress
+          cmp -s release/manifest.json cdn-manifest.json \
+            || { echo "::error::the CDN's $v/manifest.json differs from the one on release $TAG"; exit 1; }
+          [ "$(jq -r .version cdn-manifest.json)" = "$v" ] || { echo "::error::manifest.json is not version $v"; exit 1; }
+          # Short cache: the edge must pick up the next release within minutes.
+          aws s3 cp cdn-manifest.json "s3://$BUCKET/downloads/vpx-scorbit-plugin/latest/manifest.json" \
+            --endpoint-url "$R2_ENDPOINT" --no-progress \
+            --content-type application/json --cache-control "public, max-age=300"
+          echo "latest/manifest.json now points at $v"
