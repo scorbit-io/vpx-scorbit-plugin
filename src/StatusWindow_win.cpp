@@ -818,7 +818,7 @@ bool DrawBanner(const BannerText& banner, const RECT& area, double scale)
          SIZE extent { width, height };
          POINT origin { 0, 0 };
          const int areaW = area.right - area.left, areaH = area.bottom - area.top;
-         POINT at { area.left + (areaW - width) / 2, area.top + static_cast<LONG>(std::lround(BANNER_TOP * areaH)) };
+         POINT at { area.left + (areaW - width) / 2, area.top + static_cast<LONG>(std::lround(BannerTopOffset(areaH, height, BANNER_GAP * scale))) };
          BLENDFUNCTION blend { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
          ok = UpdateLayeredWindow(bannerWindow, screen, &at, &extent, dc, &origin, 0, &blend, ULW_ALPHA) != FALSE;
          SelectObject(dc, previousBitmap);

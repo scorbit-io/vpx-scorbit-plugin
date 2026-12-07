@@ -57,8 +57,10 @@ to draw the alerts.
   - At most 60% of the playfield window's width, word-wrapped, three lines at most; a longer text
     is cut with an ellipsis.
   - Padding is half a line. The icon is one line high.
-- **Placement:** centred horizontally in the playfield window, its top a quarter of the way down,
-  where VPX's notice is now. It does not depend on `StatusCorner`. Sizing and placing it within
+- **Placement:** centred horizontally in the playfield window, its bottom 10 DIPs above the line a
+  quarter of the way down. VPX stacks its own notices, and other plugins', downward from that line,
+  so a taller banner grows upward and never covers one. A window too short for that puts the
+  banner's top at the window's top. It does not depend on `StatusCorner`. Sizing and placing it within
   the window, not the display, keeps it inside a windowed table. The window is found as the light
   finds its screen: VPX's key window on macOS, VPX's foreground window on Windows, the active window
   on X11. In fullscreen the window is the display.
