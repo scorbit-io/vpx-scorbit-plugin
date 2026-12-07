@@ -6,14 +6,14 @@
 # To move to a newer VPX: update the commit, then update the hashes (the
 # configure step prints the actual hash when one no longer matches).
 
-set(VPX_PLUGIN_API_COMMIT "9a8f24cb6e6faa1bf0d072bfbb81702d06dc0a9e") # vpinball/vpinball master (the commit VPinballX_BGFX-6461 was built from; #4228 UpdateNotification returns the handle)
-set(PINMAME_PLUGIN_API_COMMIT "5fc234819994301ccaa1a04e8f22456119a5a417") # vpinball/pinmame master (the PINMAME_SHA VPX 6461 builds; WriteMemory answers 0 for an op outside the address space)
+set(VPX_PLUGIN_API_COMMIT "ea28506644f727fb5b06be7e220a7dd7198ae08c") # vpinball/vpinball master (the commit VPinballX_BGFX-6504 was built from: the first with the per-user plugin folder, #4307)
+set(PINMAME_PLUGIN_API_COMMIT "8950184a4e1852c7bee6933e430f1c7767dfa595") # vpinball/pinmame master (the PINMAME_SHA VPX 6504 builds; descends from 5fc234819, where WriteMemory answers 0 for an op outside the address space)
 
 # The build the headers above come from. The plugin API exposes no runtime
 # version, so this is what the plugin reports to the Scorbit daemon in Hello and
 # Declare: the VPX it was compiled against, not the VPX it was loaded into.
-set(VPX_PINNED_VERSION "VPinballX_BGFX-6461")
-set(VPX_PINNED_REVISION "6461")
+set(VPX_PINNED_VERSION "VPinballX_BGFX-6504")
+set(VPX_PINNED_REVISION "6504")
 
 set(VPX_HEADERS_DIR "${CMAKE_BINARY_DIR}/vpx-headers")
 

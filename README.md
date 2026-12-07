@@ -15,11 +15,11 @@ tables can report their games from their script ([Table authors](#table-authors)
 
 ## Requirements
 
-- **Visual Pinball X 10.8.1, revision 6461 or newer.** VPX 10.8.0 has no plugin system. On
+- **Visual Pinball X 10.8.1, revision 6504 or newer.** VPX 10.8.0 has no plugin system. On
   Windows, the revision is the last number of the executable's **File version** (Properties >
-  Details): `10.8.1.6461` is revision 6461. An older VPX must not load this plugin: VPX's plugin
+  Details): `10.8.1.6504` is revision 6504. An older VPX must not load this plugin: VPX's plugin
   interface has no version check, and a mismatched plugin corrupts memory as the table starts. Until a VPX release reaches
-  6461, use VPX's own automated builds.
+  6504, use VPX's own automated builds.
 - **VPX's PinMAME plugin, switched on** for ROM tables: in VPX's **Settings > Plugins**, or
   `[Plugin.PinMAME] Enable = 1` in `VPinballX.ini`. Without it, Scorbit can't see the game.
 - **The Scorbit VPX Helper**, installed and paired with your Scorbit account. Without it, the
