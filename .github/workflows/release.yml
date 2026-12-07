@@ -276,7 +276,13 @@ jobs:
           done
           for file in dist/*; do
             key="$prefix/$(basename "$file")"
-            if aws s3api head-object --bucket "$BUCKET" --key "$key" --endpoint-url "$R2_ENDPOINT" > /dev/null 2>&1; then
+            # Only a 404 means absent: any other failure might hide a published object, so stop.
+            if ! head="$(aws s3api head-object --bucket "$BUCKET" --key "$key" --endpoint-url "$R2_ENDPOINT" 2>&1)"; then
+              case "$head" in
+                *"(404)"*) ;;
+                *) echo "::error::$key: head-object failed: $head"; exit 1 ;;
+              esac
+            else
               aws s3 cp "s3://$BUCKET/$key" "$RUNNER_TEMP/existing" --endpoint-url "$R2_ENDPOINT" --no-progress
               cmp -s "$RUNNER_TEMP/existing" "$file" || { echo "::error::$key already exists with different bytes"; exit 1; }
               echo "$key: already uploaded, identical"
