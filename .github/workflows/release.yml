@@ -1,14 +1,16 @@
 name: Release
 
-# Builds the plugin on every platform plugin.cfg declares and, on a v* tag, attaches the zips,
-# SHA256SUMS and manifest.json to a DRAFT GitHub release. The installer reads
-# releases/latest/download/manifest.json, which a draft is not, so publishing the draft is the
-# deliberate step that ships to users (SB-6001).
+# Builds the plugin on every platform plugin.cfg declares and, on a v* tag, uploads the zips,
+# SHA256SUMS and manifest.json to cdn.scorbit.io/downloads/vpx-scorbit-plugin/<version>/ and
+# attaches them to a DRAFT GitHub release. The installer reads latest/manifest.json, which only
+# release-latest.yml writes, when the draft is published: publishing is still the deliberate step
+# that ships to users (SB-6001, SB-7349).
 #
-# The only secrets are the Windows code-signing keys (SB-7342), seen only by the sign job: tags only,
-# behind the plugin-signing environment, no checkout. No other secret may be added: the plugin
-# carries no credentials (SB-5991), and release assets on a public repo are readable by anyone.
-# GITHUB_TOKEN creates the draft. macOS stays ad hoc: the installer re-signs VPX, plugin included.
+# The only secrets are the Windows code-signing keys (SB-7342) and the CDN upload keys (SB-7349).
+# Each is seen by one job only: tags only, behind the plugin-signing environment, no checkout. No
+# other secret may be added: the plugin carries no credentials (SB-5991), and release assets on a
+# public repo are readable by anyone. GITHUB_TOKEN creates the draft. macOS stays ad hoc: the
+# installer re-signs VPX, plugin included.
 #
 # A pull request that touches this release machinery builds every zip and the manifest without
 # releasing anything, so the workflow is proven before a tag ever runs it.
@@ -223,7 +225,7 @@ jobs:
       - name: Write SHA256SUMS and manifest.json
         run: |
           v=$(tr -d '\r' < plugin.cfg | sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p')
-          python3 -I scripts/release-manifest.py dist "$v" "${{ github.repository }}"
+          python3 -I scripts/release-manifest.py dist "$v"
           ls -la dist
 
       - name: Upload the release set
@@ -234,11 +236,62 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The only job with a write token: tags only, no checkout, and it runs no repository code, only
-  # uploads the set the jobs above built. Draft only. Nothing reaches releases/latest until someone
-  # publishes it.
-  publish:
+  # The only job that sees the CDN upload keys: tags only, behind the plugin-signing environment, no
+  # checkout, no repository code. It writes the version's folder, which is never rewritten: a re-run
+  # may only upload identical bytes. latest/ is left to release-latest.yml.
+  cdn:
     needs: manifest
+    if: github.ref_type == 'tag'
+    environment: plugin-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download the release set
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-set
+          path: dist
+
+      - name: Upload to the CDN
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PLUGIN_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PLUGIN_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          AWS_DEFAULT_REGION: auto
+          # R2 rejects the checksum headers newer AWS CLIs send by default.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          BUCKET: scorbit
+          TAG: ${{ github.ref_name }}
+        run: |
+          [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] && [ -n "$R2_ENDPOINT" ] \
+            || { echo "::error::R2 upload secrets are incomplete"; exit 1; }
+          v="${TAG#v}"
+          prefix="downloads/vpx-scorbit-plugin/$v"
+          [ "$(jq -r .version dist/manifest.json)" = "$v" ] || { echo "manifest.json is not version $v"; exit 1; }
+          # Every URL the installer will fetch must be exactly where this job puts the file.
+          jq -r '.assets[] | "\(.file) \(.url)"' dist/manifest.json | while read -r file url; do
+            [ "$url" = "https://cdn.scorbit.io/$prefix/$file" ] || { echo "$file: manifest url $url is not on this prefix"; exit 1; }
+            [ -f "dist/$file" ] || { echo "$file: in the manifest, not in the set"; exit 1; }
+          done
+          for file in dist/*; do
+            key="$prefix/$(basename "$file")"
+            if aws s3api head-object --bucket "$BUCKET" --key "$key" --endpoint-url "$R2_ENDPOINT" > /dev/null 2>&1; then
+              aws s3 cp "s3://$BUCKET/$key" "$RUNNER_TEMP/existing" --endpoint-url "$R2_ENDPOINT" --no-progress
+              cmp -s "$RUNNER_TEMP/existing" "$file" || { echo "::error::$key already exists with different bytes"; exit 1; }
+              echo "$key: already uploaded, identical"
+              continue
+            fi
+            aws s3 cp "$file" "s3://$BUCKET/$key" --endpoint-url "$R2_ENDPOINT" --no-progress
+            size="$(aws s3api head-object --bucket "$BUCKET" --key "$key" --endpoint-url "$R2_ENDPOINT" --query ContentLength --output text)"
+            [ "$size" = "$(stat -c %s "$file")" ] || { echo "$key: $size bytes, not $(stat -c %s "$file")"; exit 1; }
+          done
+
+  # The only job with a write token: tags only, no checkout, and it runs no repository code, only
+  # uploads the set the jobs above built. Draft only, and only once the CDN holds the same files.
+  # Nothing reaches latest/ until someone publishes it.
+  publish:
+    needs: [manifest, cdn]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:

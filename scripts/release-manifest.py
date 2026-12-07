@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Writes SHA256SUMS and manifest.json for a release (SB-6001).
+"""Writes SHA256SUMS and manifest.json for a release (SB-6001, SB-7349).
 
-The installer reads manifest.json from releases/latest/download/, so it carries everything it
-needs without the GitHub API: the version, the VPX build the plugin was compiled against, and per
-platform the file, its download URL and its sha256. The pin comes from cmake/vpx_headers.cmake,
-so the manifest cannot disagree with what was built.
+The installer reads manifest.json from the CDN's latest/ folder, so it carries everything it needs:
+the version, the VPX build the plugin was compiled against, and per platform the file, its download
+URL and its sha256. The pin comes from cmake/vpx_headers.cmake, so the manifest cannot disagree
+with what was built. The release workflow uploads each file to the URL written here.
 
-usage: release-manifest.py <dist-dir> <version> <repo e.g. scorbit-io/vpx-scorbit-plugin>
+usage: release-manifest.py <dist-dir> <version>
 """
 import hashlib, json, pathlib, re, sys, zipfile
 
-dist, version, repo = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+CDN = "https://cdn.scorbit.io/downloads/vpx-scorbit-plugin"
+
+dist, version = pathlib.Path(sys.argv[1]), sys.argv[2]
 root = pathlib.Path(__file__).resolve().parent.parent
 pins = (root / "cmake" / "vpx_headers.cmake").read_text()
 
@@ -47,7 +49,7 @@ for z in zips:
     assets.append({
         "platform": z.name[len(prefix):-len(".zip")],
         "file": z.name,
-        "url": f"https://github.com/{repo}/releases/download/v{version}/{z.name}",
+        "url": f"{CDN}/{version}/{z.name}",
         "sha256": digest,
     })
 
