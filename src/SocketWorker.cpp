@@ -620,8 +620,9 @@ void SocketWorker::EndNoDataRun(Clock::time_point now)
    StatusHistory& h = m_history;
    if (h.noDataCountsAt == Clock::time_point { })
       return;
-   // Counted at its end too, so a game the script started mid-run still sees it (SB-7454).
-   if (now >= h.noDataCountsAt)
+   // A run past the grace that no Status counted is counted now; one a Status counted is not
+   // counted again, or a game the script started after it would report it.
+   if (!h.noDataCounted && now >= h.noDataCountsAt)
    {
       h.warnings++;
       h.lastWarning = h.noDataText;

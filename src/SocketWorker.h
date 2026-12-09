@@ -260,7 +260,7 @@ private:
    bool AnswerStatus(const Wire::Message& msg);
    // Applies a Status to m_history: the ROM game's start and end, and the [!] count.
    void FollowGame(const Wire::Status& status, Clock::time_point now);
-   // Ends the no data run in m_history: one that lasted the grace counts once more.
+   // Ends the no data run in m_history, counting it if it lasted the grace and no Status did.
    void EndNoDataRun(Clock::time_point now);
    bool AnswerTopScores(const Wire::Message& msg);
    bool AnswerPlayers(const Wire::Message& msg);

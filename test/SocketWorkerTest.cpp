@@ -3017,8 +3017,8 @@ void TestStatusFollowsTheRomGame()
    }
 
    // A no data run counts once it has lasted the grace (SB-7450): each Status past it counts,
-   // as any [!] does (SB-7451); one that ends with none past it counts once at its end; and a
-   // fresh run starts the clock again.
+   // as any [!] does (SB-7451); one that ends with none past it counts once at its end, and one
+   // a Status counted adds nothing then (SB-7454); and a fresh run starts the clock again.
    {
       StatusLatch latch;
       SocketWorkerConfig cfg = MakeConfig(peer);
@@ -3046,26 +3046,27 @@ void TestStatusFollowsTheRomGame()
          "past the grace each Status counts, so a game started mid-run by the script still sees it");
       status(Wire::SESSION_NONE, Wire::SYSTEM_OK, "");
       CHECK(AwaitStatus(latch, [](const StatusRecord& x) { return !x.history.romGame; }, r));
-      CHECK_MSG(r.history.warnings == 3 && r.history.warningsAtGameStart == 0, "a lasting run counts at its end too, and is the game's");
+      CHECK_MSG(r.history.warnings == 2 && r.history.warningsAtGameStart == 0,
+         "a run a Status counted adds nothing at its end, so a game the script started after it stays clean");
       status(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "again");
       std::this_thread::sleep_for(std::chrono::milliseconds(400));
       status(Wire::SESSION_NONE, Wire::SYSTEM_OK, "");
-      CHECK(AwaitStatus(latch, [](const StatusRecord& x) { return x.history.warnings == 4; }, r));
+      CHECK(AwaitStatus(latch, [](const StatusRecord& x) { return x.history.warnings == 3; }, r));
       CHECK_MSG(r.history.lastWarning == "[!] Scorbit: no data, ok - again", "a run that lasted is counted when it ends");
 
       // The record carries the run, so a reader counts it on time with no Status after it (SB-7454).
       status(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "hold");
       CHECK(AwaitStatus(latch, [](const StatusRecord& x) { return x.status.supportText == "hold"; }, r));
-      CHECK(r.history.WarningsAt(std::chrono::steady_clock::now()) == 4);
+      CHECK(r.history.WarningsAt(std::chrono::steady_clock::now()) == 3);
       std::this_thread::sleep_for(std::chrono::milliseconds(400));
-      CHECK_MSG(r.history.WarningsAt(std::chrono::steady_clock::now()) == 5 && r.history.warnings == 4, "due by time, not yet by a Status");
+      CHECK_MSG(r.history.WarningsAt(std::chrono::steady_clock::now()) == 4 && r.history.warnings == 3, "due by time, not yet by a Status");
 
       // A run that lasted ends with the session, so a quick reconnect keeps it.
       peer.CloseClient();
       CHECK_MSG(peer.Accept(WAIT_MS), "the worker reconnects");
       CHECK(Handshake(peer, hello, declare));
       CHECK(AwaitStatus(latch, [](const StatusRecord& x) { return x.inSession && !x.haveStatus; }, r));
-      CHECK_MSG(r.history.warnings == 5 && r.history.noDataCountsAt == std::chrono::steady_clock::time_point { },
+      CHECK_MSG(r.history.warnings == 4 && r.history.noDataCountsAt == std::chrono::steady_clock::time_point { },
          "the session's end counted the run and closed it");
       peer.CloseClient();
    }
