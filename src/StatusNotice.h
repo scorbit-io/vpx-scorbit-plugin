@@ -33,6 +33,18 @@ struct StatusHistory
    uint32_t warnings = 0;     // [!] Statuses received; a hidden Status is not one
    std::string lastWarning;   // the last one, described
    uint32_t warningsAtGameStart = 0;  // warnings when the current or last ROM game started
+   // A run of no data Statuses with nothing else wrong counts as a warning from this moment,
+   // its start plus the grace, until a Status counts it or another state ends it; zero
+   // outside a run. Readers take the count as of their own time, not the next Status's.
+   std::chrono::steady_clock::time_point noDataCountsAt { };
+   bool noDataCounted = false;  // a Status of the run counted it since it passed the grace
+   std::string noDataText;
+   bool NoDataDue(std::chrono::steady_clock::time_point now) const
+   {
+      return noDataCountsAt != std::chrono::steady_clock::time_point { } && !noDataCounted && now >= noDataCountsAt;
+   }
+   uint32_t WarningsAt(std::chrono::steady_clock::time_point now) const { return warnings + (NoDataDue(now) ? 1 : 0); }
+   const std::string& LastWarningAt(std::chrono::steady_clock::time_point now) const { return NoDataDue(now) ? noDataText : lastWarning; }
 };
 
 // The whole state the API thread shows, so the latest one record is enough.
@@ -132,12 +144,10 @@ private:
    uint32_t m_authoredStartWarnings = 0;  // the warning count when the last authored game began
    bool m_authoredLast = false;        // the kind the last frame saw, so a switch does not read as a start
    uint32_t m_seenStarts = 0;          // the start count as of the last frame
-   uint32_t m_seenWarnings = 0;        // the warning count as of the last frame
    uint32_t m_warningsAtStart = 0;     // the warning count when the current game began
    bool m_lostInGame = false;          // the connection went, past the grace, during the game
    std::string m_lostText;
    bool m_afterGame = false;           // until the next post or game: the daemon's own game end is not news
-   Clock::time_point m_noDataSince { };  // when the current no-data-only state began, as frames saw it
 };
 
 // API thread. A table runs with no controller and no authored Declare while VPX's PinMAME

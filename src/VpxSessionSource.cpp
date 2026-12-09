@@ -391,7 +391,7 @@ void VpxSessionSource::ScriptCommit()
    for (Wire::GameOp& op : ops)
    {
       if (op.kind == Wire::GAME_START)
-         m_notifier.GameStarted(m_scriptStatus.history.warnings);
+         m_notifier.GameStarted(m_scriptStatus.history.WarningsAt(StatusNotifier::Clock::now()));
       else if (op.kind == Wire::GAME_END)
          m_notifier.GameEnded();
       if (posts.empty() || posts.back().batch.ops.size() == Wire::MAX_GAME_OPS

@@ -196,13 +196,10 @@ NoticeAction StatusNotifier::Frame(std::unique_ptr<StatusRecord> taken, bool sho
       m_lostInGame = false;
       m_afterGame = false;
    }
-   m_seenWarnings = h.warnings;
 
-   const bool noDataNow = m_current.inSession && m_current.haveStatus && NoDataOnly(m_current.status);
-   if (!noDataNow)
-      m_noDataSince = { };
-   else if (m_noDataSince == Clock::time_point { })
-      m_noDataSince = now;
+   // Timed by the worker, which sees every Status: two runs a frame apart stay two runs.
+   const bool noDataHeld = m_current.inSession && m_current.haveStatus && NoDataOnly(m_current.status)
+      && h.noDataCountsAt != Clock::time_point { } && now < h.noDataCountsAt;
 
    const bool hidden = m_current.inSession && m_current.haveStatus && m_current.status.sessionState == Wire::SESSION_HIDDEN;
    if (!showStatus || notices == NOTICES_NEVER || hidden)
@@ -233,8 +230,8 @@ NoticeAction StatusNotifier::Frame(std::unique_ptr<StatusRecord> taken, bool sho
       // shown either way, so a change back to [OK] does not follow with a second notice.
       if (want.starts_with("[!]"))
          action = { NoticeAction::Kind::Post, want };
-      else if (h.warnings != m_warningsAtStart && !h.lastWarning.empty())
-         action = { NoticeAction::Kind::Post, DescribeEarlier(h.lastWarning) };
+      else if (h.WarningsAt(now) != m_warningsAtStart && !h.LastWarningAt(now).empty())
+         action = { NoticeAction::Kind::Post, DescribeEarlier(h.LastWarningAt(now)) };
       else if (m_lostInGame)
          action = { NoticeAction::Kind::Post, DescribeEarlier(m_lostText) };
       // With nothing current to acknowledge, the summary itself is what a game may take down.
@@ -252,7 +249,7 @@ NoticeAction StatusNotifier::Frame(std::unique_ptr<StatusRecord> taken, bool sho
    if (want.empty())
       return { };
    // StatusNotices 2 shows changes during a game; a no data blip there waits out the grace.
-   if (!quiet && noDataNow && now - m_noDataSince < NO_DATA_GRACE && (authored ? m_authoredGame : RomGameInProgress(now)))
+   if (!quiet && noDataHeld && (authored ? m_authoredGame : RomGameInProgress(now)))
       return { };
    // After a script's game_end the daemon still says tracking until it has taken the batch,
    // then no game: that settling is not news, and must not replace a [!] the end posted.
