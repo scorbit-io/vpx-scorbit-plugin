@@ -260,8 +260,6 @@ private:
    bool AnswerStatus(const Wire::Message& msg);
    // Applies a Status to m_history: the ROM game's start and end, and the [!] count.
    void FollowGame(const Wire::Status& status, Clock::time_point now);
-   // Counts the no data run as a warning once it has lasted the grace, and only once.
-   void CountNoData(Clock::time_point now);
    bool AnswerTopScores(const Wire::Message& msg);
    bool AnswerPlayers(const Wire::Message& msg);
    bool AnswerPlayerPicture(const Wire::Message& msg);
@@ -358,7 +356,7 @@ private:
    Clock::time_point m_sessionStart { };  // this session's HelloAck
    // A no-data-only run of Statuses: a warning once it has lasted noDataGraceMs, else a blip.
    Clock::time_point m_noDataSince { };
-   bool m_noDataCounted = false;
+   bool m_noDataCounted = false;  // a Status of this run counted, so its end adds nothing
    std::string m_noDataText;
    // Read-backs. Requests the script queued and not yet sent, kept until their table is declared;
    // and those sent, by id, with the epoch they were asked under.

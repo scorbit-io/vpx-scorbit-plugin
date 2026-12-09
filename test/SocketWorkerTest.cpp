@@ -3016,8 +3016,9 @@ void TestStatusFollowsTheRomGame()
       peer.CloseClient();
    }
 
-   // A no data run counts once it has lasted the grace (SB-7450): judged at the next Status,
-   // counted once however long it lasts, and a fresh run starts the clock again.
+   // A no data run counts once it has lasted the grace (SB-7450): each Status past it counts,
+   // as any [!] does (SB-7451); one that ends with none past it counts once at its end; and a
+   // fresh run starts the clock again.
    {
       StatusLatch latch;
       SocketWorkerConfig cfg = MakeConfig(peer);
@@ -3039,15 +3040,17 @@ void TestStatusFollowsTheRomGame()
       std::this_thread::sleep_for(std::chrono::milliseconds(400));
       status(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "still lasting");
       CHECK(AwaitStatus(latch, [](const StatusRecord& x) { return x.history.warnings == 1; }, r));
-      CHECK_MSG(r.history.lastWarning == "[!] Scorbit: no data, ok - lasting", "counted when it had lasted, with the text it had then");
-      std::this_thread::sleep_for(std::chrono::milliseconds(400));
+      CHECK_MSG(r.history.lastWarning == "[!] Scorbit: no data, ok - still lasting", "counted once it had lasted");
+      status(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "and lasting");
+      CHECK_MSG(AwaitStatus(latch, [](const StatusRecord& x) { return x.history.warnings == 2; }, r),
+         "past the grace each Status counts, so a game started mid-run by the script still sees it");
       status(Wire::SESSION_NONE, Wire::SYSTEM_OK, "");
       CHECK(AwaitStatus(latch, [](const StatusRecord& x) { return !x.history.romGame; }, r));
-      CHECK_MSG(r.history.warnings == 1 && r.history.warningsAtGameStart == 0, "one run is one warning, and the game's");
+      CHECK_MSG(r.history.warnings == 2 && r.history.warningsAtGameStart == 0, "a counted run adds nothing at its end, and is the game's");
       status(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "again");
       std::this_thread::sleep_for(std::chrono::milliseconds(400));
       status(Wire::SESSION_NONE, Wire::SYSTEM_OK, "");
-      CHECK(AwaitStatus(latch, [](const StatusRecord& x) { return x.history.warnings == 2; }, r));
+      CHECK(AwaitStatus(latch, [](const StatusRecord& x) { return x.history.warnings == 3; }, r));
       CHECK_MSG(r.history.lastWarning == "[!] Scorbit: no data, ok - again", "a run that lasted is counted when it ends");
       peer.CloseClient();
    }
