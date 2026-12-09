@@ -613,12 +613,36 @@ void SocketWorker::PostStatus()
       m_status->Post(m_statusRecord);
 }
 
+void SocketWorker::CountNoData(Clock::time_point now)
+{
+   if (m_noDataSince == Clock::time_point { } || m_noDataCounted || now - m_noDataSince < std::chrono::milliseconds(m_config.noDataGraceMs))
+      return;
+   m_noDataCounted = true;
+   m_history.warnings++;
+   m_history.lastWarning = m_noDataText;
+}
+
 void SocketWorker::FollowGame(const Wire::Status& status, Clock::time_point now)
 {
+   // A no data run is judged when the next Status comes: it belongs to what came before this one.
+   const bool noDataOnly = StatusNotifier::NoDataOnly(status);
+   CountNoData(now);
+   if (!noDataOnly)
+      m_noDataSince = { };
    // A warning on the Status that starts a game belongs to the game.
    const uint32_t warningsBefore = m_history.warnings;
+   if (noDataOnly)
+   {
+      if (m_noDataSince == Clock::time_point { })
+      {
+         m_noDataSince = now;
+         m_noDataCounted = false;
+      }
+      m_noDataText = StatusNotifier::Describe(status);
+      CountNoData(now);
+   }
    // Hidden carries no indication at all, whatever its system state says.
-   if (status.sessionState != Wire::SESSION_HIDDEN && StatusNotifier::Marker(status) == "[!]")
+   else if (status.sessionState != Wire::SESSION_HIDDEN && StatusNotifier::Marker(status) == "[!]")
    {
       m_history.warnings++;
       m_history.lastWarning = StatusNotifier::Describe(status);
@@ -1023,6 +1047,8 @@ bool SocketWorker::Handshake()
    if (m_history.romGameEndsAt != Clock::time_point { } && m_sessionStart >= m_history.romGameEndsAt)
       m_history.romGame = false;
    m_history.romGameEndsAt = { };
+   // A no data run is the old session's; the outage is not part of it.
+   m_noDataSince = { };
    m_statusRecord = { };
    m_statusRecord.inSession = true;
    PostStatus();

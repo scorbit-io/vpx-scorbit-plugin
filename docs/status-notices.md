@@ -90,6 +90,12 @@ each record, so the handshake's reset of the status record on a reconnect does n
    Otherwise, if a `[!]` state came up during the game, it posts that one, marked as earlier
    ("during the game: ..."). The state at game end alone is not enough: the end is a `no game`
    Status, which reads `[OK]` after a game that ran unscored in `no data`.
+   A `no data` with nothing else wrong counts only once it has lasted 15 s
+   (`StatusNotifier::NO_DATA_GRACE`): a ball change can blip the daemon into `no data` for a
+   second or two, and a game that scored is not news. Any other `[!]` counts at once. With
+   `StatusNotices = 2`, an in-game `no data` is posted once it has lasted the same 15 s. Outside a
+   game the grace does not apply: there `no data` is an actionable hold, such as an unmapped table,
+   and shows at once.
 4. **The 60 s repeat of a `[!]` state stays outside a game, as today, and stops in one.**
 5. **None of this depends on the light.** It applies with `StatusCorner = 0` (the default),
    on Wayland, and in legacy exclusive fullscreen alike. That matters because the plugin cannot

@@ -75,6 +75,11 @@ std::string StatusNotifier::Marker(const Wire::Status& status)
    return "[OK]";
 }
 
+bool StatusNotifier::NoDataOnly(const Wire::Status& status)
+{
+   return status.sessionState == Wire::SESSION_NO_DATA && status.systemState == Wire::SYSTEM_OK && AuthProblem(status) == nullptr;
+}
+
 StatusNotifier::StatusNotifier(Clock::time_point start)
 {
    m_current.since = start;
@@ -193,6 +198,12 @@ NoticeAction StatusNotifier::Frame(std::unique_ptr<StatusRecord> taken, bool sho
    }
    m_seenWarnings = h.warnings;
 
+   const bool noDataNow = m_current.inSession && m_current.haveStatus && NoDataOnly(m_current.status);
+   if (!noDataNow)
+      m_noDataSince = { };
+   else if (m_noDataSince == Clock::time_point { })
+      m_noDataSince = now;
+
    const bool hidden = m_current.inSession && m_current.haveStatus && m_current.status.sessionState == Wire::SESSION_HIDDEN;
    if (!showStatus || notices == NOTICES_NEVER || hidden)
    {
@@ -239,6 +250,9 @@ NoticeAction StatusNotifier::Frame(std::unique_ptr<StatusRecord> taken, bool sho
    }
 
    if (want.empty())
+      return { };
+   // StatusNotices 2 shows changes during a game; a no data blip there waits out the grace.
+   if (!quiet && noDataNow && now - m_noDataSince < NO_DATA_GRACE && (authored ? m_authoredGame : RomGameInProgress(now)))
       return { };
    // After a script's game_end the daemon still says tracking until it has taken the batch,
    // then no game: that settling is not news, and must not replace a [!] the end posted.
