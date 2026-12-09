@@ -613,22 +613,21 @@ void SocketWorker::PostStatus()
       m_status->Post(m_statusRecord);
 }
 
-void SocketWorker::CountNoData(Clock::time_point now)
-{
-   if (m_noDataSince == Clock::time_point { } || m_noDataCounted || now - m_noDataSince < std::chrono::milliseconds(m_config.noDataGraceMs))
-      return;
-   m_noDataCounted = true;
-   m_history.warnings++;
-   m_history.lastWarning = m_noDataText;
-}
-
 void SocketWorker::FollowGame(const Wire::Status& status, Clock::time_point now)
 {
-   // A no data run is judged when the next Status comes: it belongs to what came before this one.
    const bool noDataOnly = StatusNotifier::NoDataOnly(status);
-   CountNoData(now);
-   if (!noDataOnly)
+   const auto grace = std::chrono::milliseconds(m_config.noDataGraceMs);
+   // A run that outlasted the grace with no Status since counts once as it ends; it belongs
+   // to what came before this Status.
+   if (!noDataOnly && m_noDataSince != Clock::time_point { })
+   {
+      if (!m_noDataCounted && now - m_noDataSince >= grace)
+      {
+         m_history.warnings++;
+         m_history.lastWarning = m_noDataText;
+      }
       m_noDataSince = { };
+   }
    // A warning on the Status that starts a game belongs to the game.
    const uint32_t warningsBefore = m_history.warnings;
    if (noDataOnly)
@@ -639,7 +638,14 @@ void SocketWorker::FollowGame(const Wire::Status& status, Clock::time_point now)
          m_noDataCounted = false;
       }
       m_noDataText = StatusNotifier::Describe(status);
-      CountNoData(now);
+      // Past the grace, every no data Status counts, as any [!] does: an authored game that
+      // starts mid-run takes its baseline from the script, so the run must keep counting (SB-7451).
+      if (now - m_noDataSince >= grace)
+      {
+         m_noDataCounted = true;
+         m_history.warnings++;
+         m_history.lastWarning = m_noDataText;
+      }
    }
    // Hidden carries no indication at all, whatever its system state says.
    else if (status.sessionState != Wire::SESSION_HIDDEN && StatusNotifier::Marker(status) == "[!]")
