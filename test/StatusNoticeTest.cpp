@@ -225,23 +225,39 @@ void TestWarningRefreshesOnTheInterval()
    CHECK(Today(n, InSession(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK), true, t1 + every) == noData);
 }
 
-// StatusNotices 2 shows changes during a game, but a no data there waits out the grace (SB-7450).
-// Outside a game it shows at once (TestWarningRefreshesOnTheInterval), and so does any other [!].
+// StatusNotices 2 shows changes during a game, but a no data there waits out the grace (SB-7450),
+// timed by the worker's run (SB-7454). Outside a game it shows at once
+// (TestWarningRefreshesOnTheInterval), and so does any other [!].
+StatusHistory NoDataRun(StatusHistory h, Clock::time_point countsAt, const std::string& text = "[!] Scorbit: no data, ok")
+{
+   h.noDataCountsAt = countsAt;
+   h.noDataText = text;
+   return h;
+}
+
 void TestNoDataGraceInGame()
 {
    const Clock::time_point t0 = Clock::now();
    const auto grace = StatusNotifier::NO_DATA_GRACE;
    StatusNotifier n(t0);
    CHECK(Today(n, Rom(Wire::SESSION_TRACKING, Wire::SYSTEM_OK, "", InGame()), true, t0) == "[OK] Scorbit: tracking, ok");
-   CHECK_MSG(Today(n, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "", InGame()), true, t0 + seconds(1)).empty(), "a blip starts");
+   CHECK_MSG(Today(n, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "", NoDataRun(InGame(), t0 + seconds(1) + grace)), true, t0 + seconds(1)).empty(),
+      "a blip starts");
    CHECK_MSG(Today(n, Rom(Wire::SESSION_TRACKING, Wire::SYSTEM_OK, "", InGame()), true, t0 + seconds(2)).empty(),
       "and ends inside the grace: nothing to report, as the [OK] it left was the last post");
 
    const Clock::time_point t1 = t0 + seconds(10);
    const std::string noData = "[!] Scorbit: no data, ok";
-   CHECK(Today(n, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "", InGame()), true, t1).empty());
+   CHECK(Today(n, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "", NoDataRun(InGame(), t1 + grace)), true, t1).empty());
    CHECK(Today(n, nullptr, true, t1 + grace - milliseconds(1)).empty());
    CHECK_MSG(Today(n, nullptr, true, t1 + grace) == noData, "a no data that lasts is shown");
+
+   // A recovery the latch overwrote between frames: the second run's own clock, not the first's.
+   StatusNotifier o(t0);
+   CHECK(Today(o, Rom(Wire::SESSION_TRACKING, Wire::SYSTEM_OK, "", InGame()), true, t0) == "[OK] Scorbit: tracking, ok");
+   CHECK(Today(o, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "", NoDataRun(InGame(), t0 + grace)), true, t0).empty());
+   CHECK_MSG(Today(o, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "", NoDataRun(InGame(), t0 + seconds(14) + grace)), true,
+                t0 + seconds(15)).empty(), "two short runs a frame apart are not one long one");
 
    CHECK(StatusNotifier::NoDataOnly({ Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "" }));
    CHECK(!StatusNotifier::NoDataOnly({ Wire::SESSION_NO_DATA, Wire::SYSTEM_OFFLINE, "" }));
@@ -249,6 +265,39 @@ void TestNoDataGraceInGame()
    StatusNotifier m(t0);
    CHECK_MSG(Today(m, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OFFLINE, "", InGame()), true, t0) == "[!] Scorbit: no data, offline",
       "no grace for a [!] with another cause");
+}
+
+// A run counts from when it passed the grace, not from the next Status (SB-7454): a game the
+// script starts after that takes it as before the game, and one it ends after that reports it.
+void TestNoDataRunCountsByTime()
+{
+   const Clock::time_point t0 = Clock::now();
+   const auto grace = StatusNotifier::NO_DATA_GRACE;
+   const std::string held = "[!] Scorbit: no data, ok - hold";
+   StatusHistory h = NoDataRun({ }, t0 + grace, held);
+   CHECK(h.WarningsAt(t0 + grace - milliseconds(1)) == 0 && h.WarningsAt(t0 + grace) == 1 && h.LastWarningAt(t0 + grace) == held);
+   h.noDataCounted = true;
+   CHECK_MSG(h.WarningsAt(t0 + grace) == 0, "a Status that counted it holds it in warnings instead");
+
+   StatusNotifier n(t0);
+   CHECK(Quiet(n, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "hold", NoDataRun({ }, t0 + grace, held)), t0, true) == Post(held));
+   const Clock::time_point start = t0 + grace + seconds(5);
+   n.GameStarted(NoDataRun({ }, t0 + grace, held).WarningsAt(start));
+   CHECK_MSG(Quiet(n, nullptr, start, true) == NONE, "the hold's notice is long gone");
+   // The worker ends the run at the next Status and counts it then: before the game, as the baseline already has it.
+   CHECK(Quiet(n, Rom(Wire::SESSION_TRACKING, Wire::SYSTEM_OK, "", Warned({ }, 1, held)), start + seconds(1), true) == NONE);
+   n.GameEnded();
+   CHECK_MSG(Quiet(n, Rom(Wire::SESSION_NONE, Wire::SYSTEM_OK, "", Warned({ }, 1, held)), start + seconds(60), true) == NONE,
+      "a clean game after a pre-game hold reports nothing");
+
+   StatusNotifier m(t0);
+   CHECK(Quiet(m, Rom(Wire::SESSION_TRACKING, Wire::SYSTEM_OK, "", { }), t0, true) == Post("[OK] Scorbit: tracking, ok"));
+   m.GameStarted(0);
+   CHECK(Quiet(m, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "hold", NoDataRun({ }, t0 + seconds(1) + grace, held)), t0 + seconds(1), true)
+      == Expire("[OK] Scorbit: tracking, ok"));
+   m.GameEnded();
+   CHECK_MSG(Quiet(m, Rom(Wire::SESSION_TRACKING, Wire::SYSTEM_OK, "", NoDataRun({ }, t0 + seconds(1) + grace, held)), t0 + seconds(30), true)
+         == Post(StatusNotifier::DescribeEarlier(held)), "a run past the grace with no Status since is reported at the game's end");
 }
 
 void TestOnlyWarningsRefresh()
@@ -671,6 +720,7 @@ int main()
    TestMarker();
    TestWarningRefreshesOnTheInterval();
    TestNoDataGraceInGame();
+   TestNoDataRunCountsByTime();
    TestOnlyWarningsRefresh();
    TestRomGameIsQuiet();
    TestEndOfGameCurrentWarning();

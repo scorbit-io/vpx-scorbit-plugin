@@ -598,6 +598,8 @@ void SocketWorker::Disconnect()
    if (m_connected.exchange(false))
    {
       Log(LOG_LEVEL_INFO, "Socket: session ended");
+      // The run ends with the session, as of now: the outage does not count toward its grace.
+      EndNoDataRun(Clock::now());
       // A shown-until-hidden overlay must not outlive the daemon that drew it.
       if (m_overlay != nullptr)
          m_overlay->OverlayClear();
@@ -613,38 +615,44 @@ void SocketWorker::PostStatus()
       m_status->Post(m_statusRecord);
 }
 
+void SocketWorker::EndNoDataRun(Clock::time_point now)
+{
+   StatusHistory& h = m_history;
+   if (h.noDataCountsAt == Clock::time_point { })
+      return;
+   // Counted at its end too, so a game the script started mid-run still sees it (SB-7454).
+   if (now >= h.noDataCountsAt)
+   {
+      h.warnings++;
+      h.lastWarning = h.noDataText;
+   }
+   h.noDataCountsAt = { };
+   h.noDataCounted = false;
+}
+
 void SocketWorker::FollowGame(const Wire::Status& status, Clock::time_point now)
 {
    const bool noDataOnly = StatusNotifier::NoDataOnly(status);
-   const auto grace = std::chrono::milliseconds(m_config.noDataGraceMs);
-   // A run that outlasted the grace with no Status since counts once as it ends; it belongs
-   // to what came before this Status.
-   if (!noDataOnly && m_noDataSince != Clock::time_point { })
-   {
-      if (!m_noDataCounted && now - m_noDataSince >= grace)
-      {
-         m_history.warnings++;
-         m_history.lastWarning = m_noDataText;
-      }
-      m_noDataSince = { };
-   }
+   // A run's end belongs to what came before this Status.
+   if (!noDataOnly)
+      EndNoDataRun(now);
    // A warning on the Status that starts a game belongs to the game.
    const uint32_t warningsBefore = m_history.warnings;
+   StatusHistory& h = m_history;
    if (noDataOnly)
    {
-      if (m_noDataSince == Clock::time_point { })
+      if (h.noDataCountsAt == Clock::time_point { })
       {
-         m_noDataSince = now;
-         m_noDataCounted = false;
+         h.noDataCountsAt = now + std::chrono::milliseconds(m_config.noDataGraceMs);
+         h.noDataCounted = false;
       }
-      m_noDataText = StatusNotifier::Describe(status);
-      // Past the grace, every no data Status counts, as any [!] does: an authored game that
-      // starts mid-run takes its baseline from the script, so the run must keep counting (SB-7451).
-      if (now - m_noDataSince >= grace)
+      h.noDataText = StatusNotifier::Describe(status);
+      // Past the grace, every no data Status counts, as any [!] does.
+      if (now >= h.noDataCountsAt)
       {
-         m_noDataCounted = true;
-         m_history.warnings++;
-         m_history.lastWarning = m_noDataText;
+         h.noDataCounted = true;
+         h.warnings++;
+         h.lastWarning = h.noDataText;
       }
    }
    // Hidden carries no indication at all, whatever its system state says.
@@ -1053,8 +1061,6 @@ bool SocketWorker::Handshake()
    if (m_history.romGameEndsAt != Clock::time_point { } && m_sessionStart >= m_history.romGameEndsAt)
       m_history.romGame = false;
    m_history.romGameEndsAt = { };
-   // A no data run is the old session's; the outage is not part of it.
-   m_noDataSince = { };
    m_statusRecord = { };
    m_statusRecord.inSession = true;
    PostStatus();
