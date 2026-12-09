@@ -225,6 +225,32 @@ void TestWarningRefreshesOnTheInterval()
    CHECK(Today(n, InSession(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK), true, t1 + every) == noData);
 }
 
+// StatusNotices 2 shows changes during a game, but a no data there waits out the grace (SB-7450).
+// Outside a game it shows at once (TestWarningRefreshesOnTheInterval), and so does any other [!].
+void TestNoDataGraceInGame()
+{
+   const Clock::time_point t0 = Clock::now();
+   const auto grace = StatusNotifier::NO_DATA_GRACE;
+   StatusNotifier n(t0);
+   CHECK(Today(n, Rom(Wire::SESSION_TRACKING, Wire::SYSTEM_OK, "", InGame()), true, t0) == "[OK] Scorbit: tracking, ok");
+   CHECK_MSG(Today(n, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "", InGame()), true, t0 + seconds(1)).empty(), "a blip starts");
+   CHECK_MSG(Today(n, Rom(Wire::SESSION_TRACKING, Wire::SYSTEM_OK, "", InGame()), true, t0 + seconds(2)).empty(),
+      "and ends inside the grace: nothing to report, as the [OK] it left was the last post");
+
+   const Clock::time_point t1 = t0 + seconds(10);
+   const std::string noData = "[!] Scorbit: no data, ok";
+   CHECK(Today(n, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "", InGame()), true, t1).empty());
+   CHECK(Today(n, nullptr, true, t1 + grace - milliseconds(1)).empty());
+   CHECK_MSG(Today(n, nullptr, true, t1 + grace) == noData, "a no data that lasts is shown");
+
+   CHECK(StatusNotifier::NoDataOnly({ Wire::SESSION_NO_DATA, Wire::SYSTEM_OK, "" }));
+   CHECK(!StatusNotifier::NoDataOnly({ Wire::SESSION_NO_DATA, Wire::SYSTEM_OFFLINE, "" }));
+   CHECK(!StatusNotifier::NoDataOnly({ Wire::SESSION_NONE, Wire::SYSTEM_DEGRADED, "" }));
+   StatusNotifier m(t0);
+   CHECK_MSG(Today(m, Rom(Wire::SESSION_NO_DATA, Wire::SYSTEM_OFFLINE, "", InGame()), true, t0) == "[!] Scorbit: no data, offline",
+      "no grace for a [!] with another cause");
+}
+
 void TestOnlyWarningsRefresh()
 {
    const Clock::time_point t0 = Clock::now();
@@ -644,6 +670,7 @@ int main()
    TestDescribe();
    TestMarker();
    TestWarningRefreshesOnTheInterval();
+   TestNoDataGraceInGame();
    TestOnlyWarningsRefresh();
    TestRomGameIsQuiet();
    TestEndOfGameCurrentWarning();

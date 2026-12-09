@@ -86,6 +86,10 @@ public:
    // A restarted daemon says no game until it has read the machine: one this soon after a
    // reconnect is deferred this long, and a tracking or no data meanwhile continues the game.
    static constexpr std::chrono::seconds NO_GAME_DEFERRED { 10 };
+   // A no data with nothing else wrong counts as a warning only once it has lasted this long, in
+   // the end-of-game line and, with StatusNotices 2, on screen during a game: a ball change can
+   // blip it for a second or two.
+   static constexpr std::chrono::seconds NO_DATA_GRACE { 15 };
 
    // start counts as the moment there stopped being a session, for a plugin that never had one.
    explicit StatusNotifier(Clock::time_point start);
@@ -108,6 +112,8 @@ public:
    static std::string Describe(const Wire::Status& status);
    // [OK] working, [!] expected to work and not, [?] a value this build does not know.
    static std::string Marker(const Wire::Status& status);
+   // A [!] whose only cause is no data: the session state the grace applies to.
+   static bool NoDataOnly(const Wire::Status& status);
    static std::string DescribeNoSession(const std::string& reason);
    // A [!] that came up during a game and is over by its end: "[!] Scorbit, during the game: ...".
    static std::string DescribeEarlier(const std::string& described);
@@ -131,6 +137,7 @@ private:
    bool m_lostInGame = false;          // the connection went, past the grace, during the game
    std::string m_lostText;
    bool m_afterGame = false;           // until the next post or game: the daemon's own game end is not news
+   Clock::time_point m_noDataSince { };  // when the current no-data-only state began, as frames saw it
 };
 
 // API thread. A table runs with no controller and no authored Declare while VPX's PinMAME
