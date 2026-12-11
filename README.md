@@ -2,7 +2,7 @@
 
 A [Visual Pinball X](https://github.com/vpinball/vpinball) (VPX) plugin that connects a virtual
 pinball table to [Scorbit](https://scorbit.io), so your games, scores and players are recorded
-the way they are on a phyiscal machine with Scorbit.
+the way they are on a physical machine with Scorbit.
 
 The plugin is the open-source half of the integration. The other half is the **Scorbit VPX
 Helper**, which runs on the same computer and identifies the game, reads its scores and talks to
