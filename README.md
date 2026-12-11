@@ -43,16 +43,20 @@ plugin and VPX's PinMAME plugin.
 | macOS | `~/Library/Application Support/VPinballX/10.9/` |
 | Linux | `~/.local/share/VPinballX/10.9/` (or `$XDG_DATA_HOME/VPinballX/10.9/`) |
 
-So on Windows the plugin goes in `%APPDATA%\VPinballX\10.9\plugins\scorbit\`. `VPinballX.ini` is
-in the same user folder; enable the plugin there:
+So on Windows the plugin goes in `%APPDATA%\VPinballX\10.9\plugins\scorbit\`. Then enable it in
+`VPinballX.ini`:
 
 ```ini
 [Plugin.Scorbit]
 Enable = 1
 ```
 
-If a frontend starts VPX with `-Ini <file>`, set this, and `[Plugin.PinMAME] Enable = 1`, in that
-file.
+`VPinballX.ini` is normally in the same user folder. If there is none there but there is one
+beside VPX's executable, VPX is using that one: edit it, and don't create a new one in the user
+folder, which VPX would switch to, leaving your existing settings behind.
+
+If a frontend starts VPX with `-Ini <file>`, enable the plugin, and set `[Plugin.PinMAME] Enable = 1`,
+in that file instead.
 
 VPX also loads plugins from its own folder: `<VPX folder>\plugins\` on Windows,
 `<VPX folder>/plugins/` on Linux, and `VPinballX_BGFX.app/Contents/PlugIns/` on macOS, which
