@@ -33,14 +33,18 @@ Windows (x64, and 32-bit VPX on 64-bit Windows), macOS and Linux are supported.
 **Scorbit Desktop** installs the plugin and the Scorbit VPX Helper, and switches on both the
 plugin and VPX's PinMAME plugin.
 
-**By hand:** copy the `scorbit` folder into VPX's plugins folder, then enable it in
-`VPinballX.ini`:
+**By hand:** copy the `scorbit` folder into a `plugins` folder in VPX's user folder, creating
+`plugins` if it isn't there. The user folder is named after VPX's version, `10.8` for 10.8.1 and
+`10.9` for 10.9:
 
-| Platform | Plugins folder |
+| Platform | VPX user folder |
 |---|---|
-| Windows | `<VPX folder>\plugins\` |
-| macOS | `VPinballX_BGFX.app/Contents/PlugIns/` |
-| Linux | `<VPX folder>/plugins/` |
+| Windows | `%APPDATA%\VPinballX\10.9\` |
+| macOS | `~/Library/Application Support/VPinballX/10.9/` |
+| Linux | `~/.local/share/VPinballX/10.9/` (or `$XDG_DATA_HOME/VPinballX/10.9/`) |
+
+So on Windows the plugin goes in `%APPDATA%\VPinballX\10.9\plugins\scorbit\`. `VPinballX.ini` is
+in the same user folder; enable the plugin there:
 
 ```ini
 [Plugin.Scorbit]
@@ -49,6 +53,15 @@ Enable = 1
 
 If a frontend starts VPX with `-Ini <file>`, set this, and `[Plugin.PinMAME] Enable = 1`, in that
 file.
+
+VPX also loads plugins from its own folder: `<VPX folder>\plugins\` on Windows,
+`<VPX folder>/plugins/` on Linux, and `VPinballX_BGFX.app/Contents/PlugIns/` on macOS, which
+changes the app bundle. A copy there takes precedence over the one in the user folder, so remove
+an old one rather than leaving both.
+
+**A new VPX version:** start it once before you install anything into its user folder. On its
+first start it creates the folder and copies your settings and plugins from the previous version;
+if the folder already exists, it copies nothing.
 
 ## Settings
 
