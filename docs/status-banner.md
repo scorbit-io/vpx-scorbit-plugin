@@ -1,4 +1,4 @@
-# Status alerts as a banner (design, SB-6869)
+# Status alerts as a banner (design, SB-6869; bottom and subtler, SB-7681)
 
 ## Why
 
@@ -34,14 +34,17 @@ to draw the alerts.
   - The macOS, Windows and X11 window rules in `docs/status-window.md` apply unchanged. That
     covers the level and stacking, the active-application checks, `.fullScreenAuxiliary`, and the
     empty input shape on X11.
-- **Only while an alert is up.** It appears when VPX's notice would, for the same lifetime
-  (`StatusNotifier::NOTICE_LIFETIME`, 5 s), then hides. Nothing is on screen otherwise, not even an
+- **Only while an alert is up.** It appears when VPX's notice would and stays up 3 s, then hides.
+  VPX's notice, where it is used, keeps `StatusNotifier::NOTICE_LIFETIME` (5 s), and the rules
+  that use that lifetime are unchanged. Nothing is on screen otherwise, not even an
   empty box. The banner follows the rules' actions: a post shows it, and an `Expire` hides it at
   once. The rules send `Expire` when a game starts under `StatusNotices = 1`, or when the PinMAME
   hint stops holding. The banner adds no take-down of its own, so `StatusNotices = 2` keeps alerts
   up during play.
-- **Look:**
-  - A solid black rounded box with large text in yellow (`#FFD400`).
+- **Look:** subtle, so it reads without pulling the eye off the ball.
+  - A rounded dark box (`#000000`) at 65% opacity, so the playfield shows through.
+  - Text in light grey (`#E6E6E6`). Yellow (`#FFD400`) is used only for the
+    problem icon.
   - An icon at the start of the first line replaces the `[!]` / `[OK]` / `[?]` marker:
     - problem: a yellow triangle with "!";
     - working: a white circle with "i";
@@ -51,19 +54,27 @@ to draw the alerts.
   - The icon keeps the shape difference the markers exist for, so no state is told by colour
     alone.
 - **Size.** Sizes are in device-independent units (DIPs: macOS points, or pixels at 96 DPI).
-  - The text's character height is a fixed 20 DIPs, 1.5 times VPX's own 13. The first build sized
-    it to 1/30 of the display's height; on a 1117-point Mac screen that gave 37 points, which read
-    as far too big in the live check.
-  - At most 60% of the playfield window's width, word-wrapped, three lines at most; a longer text
-    is cut with an ellipsis.
+  - The text's character height is a fixed 14 DIPs, about VPX's own 13. It was 20 DIPs until
+    SB-7681, which read as too loud during play. Before that, the first build sized it to 1/30 of
+    the display's height; on a 1117-point Mac screen that gave 37 points, far too big.
+  - One line where it fits. At most 60% of the playfield window's width, word-wrapped, two lines
+    at most; a longer text is cut with an ellipsis.
   - Padding is half a line. The icon is one line high.
-- **Placement:** centred horizontally in the playfield window, its bottom 10 DIPs above the line a
-  quarter of the way down. VPX stacks its own notices, and other plugins', downward from that line,
-  so a taller banner grows upward and never covers one. A window too short for that puts the
-  banner's top at the window's top. It does not depend on `StatusCorner`. Sizing and placing it within
-  the window, not the display, keeps it inside a windowed table. The window is found as the light
-  finds its screen: VPX's key window on macOS, VPX's foreground window on Windows, the active window
-  on X11. In fullscreen the window is the display.
+- **Placement:** centred horizontally at the bottom of the playfield window, its bottom edge
+  24 DIPs above the window's bottom. A taller banner grows upward. During play the eye is on the
+  upper and middle playfield, and VPX's own notices sit at a quarter of the way down, so the
+  banner covers neither. On a cabinet the bottom of the window is the apron, below the flippers;
+  in a desktop view the flippers can sit lower, so the live check looks at both. It does not
+  depend on `StatusCorner`.
+  - Until SB-7681 the banner sat just above the line a quarter of the way down, beside VPX's
+    notices (the SB-6869 call of 2026-11-23). That put it over the upper playfield, where the
+    eye is during play.
+  - A new setting, `StatusBannerPosition`, chooses: 0 bottom (default), 1 top, the old place
+    above the quarter line.
+  - Sizing and placing it within the window, not the display, keeps it inside a windowed table.
+    The window is found as the light finds its screen: VPX's key window on macOS, VPX's
+    foreground window on Windows, the active window on X11. In fullscreen the window is the
+    display.
 - **Scaling:** from DIPs to device pixels, once, by the light's per-platform rules.
   - macOS: DIPs are points, and the layers render at the screen's backing scale.
   - Windows: device pixels = DIPs × the monitor's DPI (`GetDpiForWindow`) / 96. The font is
@@ -116,6 +127,18 @@ plugin's life. On macOS a laid-out panel can't fail.
 A new setting, `StatusBanner`, chooses the surface: 1 the banner (default), 0 VPX's notice always.
 A player who sees no alerts in a mode this note did not foresee can set 0.
 
+## VPX's own notices
+
+VPX draws every plugin's notice at a quarter of the way down, in its fixed style. No plugin call
+or ini setting moves or restyles it, so the changes above apply to the banner only.
+
+Where the banner can show, no state goes to VPX's notice: problems go to the banner, and states
+that are fine are not shown. VPX's notice carries the plugin's alerts only where the banner can't
+show (the list above), or when `StatusBanner = 0`, and there it shows every state as before.
+
+Notices from other plugins, such as VPX's sample HelloWorld plugin, are theirs. A player who
+finds them distracting switches those plugins off in VPX's plugin settings.
+
 ## Not changed
 
 - The notice rules and their tests. `StatusNotifier` and `PinMameHint` still return the same
@@ -126,11 +149,10 @@ A player who sees no alerts in a mode this note did not foresee can set 0.
 
 ## Open
 
-- **Placement:** centred, as above, or anchored to the light's corner when `StatusCorner` is set.
-  This note proposes centred, because it does not depend on the light and sits where players
-  already look for alerts.
 - **A short fade in and out** (150 ms) where the platform animates it for free (Core Animation,
   layered-window alpha), or none, so all three platforms match. This note proposes none.
+- **Readability over a busy playfield** at 65% opacity and 14 DIPs, to be judged in the live
+  check. If it is too faint, raise the opacity before the size.
 
 ## Work
 
@@ -138,3 +160,6 @@ A player who sees no alerts in a mode this note did not foresee can set 0.
 2. Windows, checked on Windows hardware.
 3. X11, with the font check and the fallback.
 4. README settings table.
+5. SB-7681, on all three platforms: bottom placement, the subtler look, the 3 s lifetime and
+   `StatusBannerPosition`. `StatusBanner`'s description no longer says "yellow on black". Live
+   checks on the Mac rig and the Windows VM.
