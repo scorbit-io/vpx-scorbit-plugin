@@ -264,7 +264,7 @@ void VpxSessionSource::Present(const NoticeAction& action, const char* takenDown
       return;
    }
    const BannerPosition position = BannerPositionFor(m_statusBannerPosition != nullptr ? m_statusBannerPosition() : 0);
-   if (banner && ShowStatusBanner(text, position, std::chrono::duration<double>(BANNER_LIFETIME).count()))
+   if (banner && ShowStatusBanner(text, position, ActiveView(), std::chrono::duration<double>(BANNER_LIFETIME).count()))
    {
       LOGI("Status notice (banner): "s + action.text);
       m_bannerAlert = action.text;
@@ -284,6 +284,24 @@ void VpxSessionSource::Present(const NoticeAction& action, const char* takenDown
    // Updates ours in place while VPX still shows it, else posts a new one (vpinball #4228).
    m_noticeHandle = m_vpxApi->UpdateNotification(m_noticeHandle, action.text.c_str(), NOTICE_MS);
    m_noticeUntil = now + StatusNotifier::NOTICE_LIFETIME;
+}
+
+BannerView VpxSessionSource::ActiveView()
+{
+   BannerView view;
+   // VPX answers only while a table plays; the view can change mid-game from its in-game menu.
+   if (m_playerRunning && m_vpxApi != nullptr && m_vpxApi->GetActiveViewSetup != nullptr)
+   {
+      VPXViewSetupDef setup { };
+      m_vpxApi->GetActiveViewSetup(&setup);
+      view = { setup.viewMode, setup.viewportRotation };
+   }
+   if (!(view == m_loggedView))
+   {
+      LOGI("Status banner: view mode " + std::to_string(view.mode) + ", rotation " + std::to_string(view.rotation));
+      m_loggedView = view;
+   }
+   return view;
 }
 
 void VpxSessionSource::BannerLost(std::chrono::steady_clock::time_point now)

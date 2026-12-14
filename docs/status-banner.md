@@ -63,9 +63,18 @@ to draw the alerts.
 - **Placement:** centred horizontally at the bottom of the playfield window, its bottom edge
   24 DIPs above the window's bottom. A taller banner grows upward. During play the eye is on the
   upper and middle playfield, and VPX's own notices sit at a quarter of the way down, so the
-  banner covers neither. On a cabinet the bottom of the window is the apron, below the flippers;
+  banner covers neither. On a cabinet the playfield's bottom is the apron, below the flippers;
   in a desktop view the flippers can sit lower, so the live check looks at both. It does not
   depend on `StatusCorner`.
+  - "Bottom" is the playfield's, not the window's. A cabinet view is usually turned a quarter,
+    so the window's bottom edge is one side of the playfield (found live, SB-7681). The banner
+    reads VPX's active view (`GetActiveViewSetup`) when an alert shows and turns with it: it sits
+    along the playfield's own bottom and reads the right way up on the cabinet's monitor.
+  - The turn follows VPX's `ViewSetup::GetRotation`: window mode turns a landscape window by 270°
+    before adding the view's rotation, and a free angle in the other modes rounds to the nearest
+    quarter. The 60% width is of the playfield's own width.
+  - The plugin logs the view's mode and rotation when they change, so a rig's turn can be read
+    from `vpinball.log`.
   - Until SB-7681 the banner sat just above the line a quarter of the way down, beside VPX's
     notices (the SB-6869 call of 2026-11-23). That put it over the upper playfield, where the
     eye is during play.
@@ -86,10 +95,11 @@ to draw the alerts.
 ## Text on each platform
 
 - **macOS:** an `NSTextField` in a non-activating panel, as the caption uses, with a bold system
-  font. The icon is a `CAShapeLayer`.
+  font. The icon is a `CAShapeLayer`. A turned banner is the same box view, turned in the panel.
 - **Windows:** GDI text drawn into the layered window's bitmap, as the caption does (`DrawTextW`,
   ClearType off so each pixel's alpha stays exact). Segoe UI Semibold. The icon is a polygon or
-  ellipse drawn into the same bitmap.
+  ellipse drawn into the same bitmap. A turned banner's bitmap is drawn upright and turned
+  pixel by pixel.
 - **X11:** the caption uses a core font the server draws, preferring a scalable Helvetica and
   falling back to `fixed`.
   - `fixed` cannot be scaled to the banner's size. So the banner asks for a scalable font at its
@@ -100,6 +110,9 @@ to draw the alerts.
   - The banner has a connection of its own, ticked by the API thread, so it shows whether or not
     the light is on.
   - The icon is `xcb_fill_poly` and `xcb_poly_fill_arc`.
+  - Core fonts draw only upright. A turned banner is drawn upright into a pixmap, read back,
+    turned and put into the window. A server without 32-bit pixels at the window's depth gets
+    the banner upright at the window's bottom.
   - The box is drawn at 65% through a 32-bit ARGB visual, as the light uses. With no such visual,
     or with no compositor running, the box is opaque black.
 

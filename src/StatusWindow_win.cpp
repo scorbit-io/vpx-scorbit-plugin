@@ -540,6 +540,7 @@ bool bannerUp = false;
 Clock::time_point bannerUntil;
 BannerText bannerText;
 BannerPosition bannerPosition = BannerPosition::Bottom;
+BannerView bannerView;
 RECT bannerArea { };           // the playfield's client area it was laid out for, in screen pixels
 double bannerScale = 0;
 bool bannerDrawn = false;
@@ -713,9 +714,14 @@ std::wstring FitBannerText(HDC screen, HFONT font, const std::wstring& text, UIN
 
 // Lays out and draws the banner for this area (docs/status-banner.md, "Size"): BANNER_TEXT_HEIGHT
 // DIPs x DPI / 96, as a character height (a negative lfHeight), the icon level with the first line.
-// Grayscale antialiasing, since ClearType's colour fringes have no alpha.
-bool DrawBanner(const BannerText& banner, BannerPosition position, const RECT& area, double scale)
+// Grayscale antialiasing, since ClearType's colour fringes have no alpha. Drawn upright, then turned
+// with the playfield.
+bool DrawBanner(const BannerText& banner, BannerPosition position, const BannerView& view, const RECT& area, double scale)
 {
+   const int areaW = area.right - area.left, areaH = area.bottom - area.top;
+   const int turns = BannerQuarterTurns(view, areaW, areaH);
+   double playfieldW = 0, playfieldH = 0;
+   BannerPlayfieldSize(turns, areaW, areaH, playfieldW, playfieldH);
    const HDC screen = GetDC(nullptr);
    if (screen == nullptr)
       return false;
@@ -738,7 +744,7 @@ bool DrawBanner(const BannerText& banner, BannerPosition position, const RECT& a
       const int line = std::max<int>(1, metrics.tmHeight);
       const int pad = (textPx + 1) / 2;
       const int icon = line;
-      const int maxText = std::max(1, static_cast<int>(BANNER_MAX_WIDTH * (area.right - area.left)) - 3 * pad - icon);
+      const int maxText = std::max(1, static_cast<int>(BANNER_MAX_WIDTH * playfieldW) - 3 * pad - icon);
       const UINT format = DT_WORDBREAK | DT_NOPREFIX | DT_LEFT | DT_TOP;
       // At most BANNER_MAX_LINES lines, the last ending in an ellipsis when the text is longer.
       const std::wstring text = FitBannerText(screen, font, Widen(banner.text), format, maxText, BANNER_MAX_LINES * line);
@@ -774,10 +780,12 @@ bool DrawBanner(const BannerText& banner, BannerPosition position, const RECT& a
          return (a << 24) | (((rgb >> 16 & 0xFF) * c / 255) << 16) | (((rgb >> 8 & 0xFF) * c / 255) << 8) | ((rgb & 0xFF) * c / 255);
       };
 
+      const BannerRect placed = PlaceBanner(position, turns, areaW, areaH, width, height, scale);
+      const int outW = turns % 2 != 0 ? height : width, outH = turns % 2 != 0 ? width : height;
       BITMAPINFO info { };
       info.bmiHeader.biSize = sizeof(info.bmiHeader);
-      info.bmiHeader.biWidth = width;
-      info.bmiHeader.biHeight = -height;
+      info.bmiHeader.biWidth = outW;
+      info.bmiHeader.biHeight = -outH;
       info.bmiHeader.biPlanes = 1;
       info.bmiHeader.biBitCount = 32;
       info.bmiHeader.biCompression = BI_RGB;
@@ -787,7 +795,7 @@ bool DrawBanner(const BannerText& banner, BannerPosition position, const RECT& a
       if (dib != nullptr && pixels != nullptr)
       {
          const HGDIOBJ previousBitmap = SelectObject(dc, dib);
-         uint32_t* px = static_cast<uint32_t*>(pixels);
+         std::vector<uint32_t> px(static_cast<size_t>(width) * height);
          for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
             {
@@ -815,11 +823,18 @@ bool DrawBanner(const BannerText& banner, BannerPosition position, const RECT& a
                   p = (a << 24) | (((shapeRgb >> 16 & 0xFF) * lit / 255) << 16) | (((shapeRgb >> 8 & 0xFF) * lit / 255) << 8) | ((shapeRgb & 0xFF) * lit / 255);
                }
             }
+         uint32_t* out = static_cast<uint32_t*>(pixels);
+         for (int y = 0; y < outH; y++)
+            for (int x = 0; x < outW; x++)
+            {
+               int u = 0, v = 0;
+               BannerSourcePixel(turns, width, height, x, y, u, v);
+               out[static_cast<size_t>(y) * outW + x] = px[static_cast<size_t>(v) * width + u];
+            }
          GdiFlush();
-         SIZE extent { width, height };
+         SIZE extent { outW, outH };
          POINT origin { 0, 0 };
-         const int areaW = area.right - area.left, areaH = area.bottom - area.top;
-         POINT at { area.left + (areaW - width) / 2, area.top + static_cast<LONG>(std::lround(BannerTopOffset(position, areaH, height, scale))) };
+         POINT at { area.left + static_cast<LONG>(std::lround(placed.x)), area.top + static_cast<LONG>(std::lround(placed.y)) };
          BLENDFUNCTION blend { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
          ok = UpdateLayeredWindow(bannerWindow, screen, &at, &extent, dc, &origin, 0, &blend, ULW_ALPHA) != FALSE;
          SelectObject(dc, previousBitmap);
@@ -862,7 +877,7 @@ bool FollowBanner()
    const double scale = WindowDpi(playfield) / 96.0;
    if (!bannerDrawn || !EqualRect(&area, &bannerArea) || scale != bannerScale)
    {
-      if (!DrawBanner(bannerText, bannerPosition, area, scale))
+      if (!DrawBanner(bannerText, bannerPosition, bannerView, area, scale))
       {
          HideBannerWindow();
          return false;
@@ -891,14 +906,15 @@ bool StatusBannerSupported()
    return MakeBanner();
 }
 
-bool ShowStatusBanner(const BannerText& banner, BannerPosition position, double lifetimeSeconds)
+bool ShowStatusBanner(const BannerText& banner, BannerPosition position, const BannerView& view, double lifetimeSeconds)
 {
    if (!MakeBanner())
       return false;
-   if (!(banner == bannerText) || position != bannerPosition)
+   if (!(banner == bannerText) || position != bannerPosition || !(view == bannerView))
       bannerDrawn = false;
    bannerText = banner;
    bannerPosition = position;
+   bannerView = view;
    bannerUp = true;
    bannerUntil = Clock::now() + std::chrono::milliseconds(static_cast<int64_t>(lifetimeSeconds * 1000));
    // A banner that could not be drawn hands the alert to VPX's notice.

@@ -73,7 +73,9 @@ constexpr uint32_t CAPTION_TEXT = 0xffffffff;
    X(xcb_put_image) X(xcb_query_pointer) X(xcb_query_pointer_reply) X(xcb_open_font) \
    X(xcb_query_text_extents) X(xcb_query_text_extents_reply) X(xcb_image_text_8) X(xcb_change_gc) \
    X(xcb_poly_fill_rectangle) X(xcb_fill_poly) X(xcb_poly_fill_arc) X(xcb_poly_text_8) X(xcb_list_fonts) \
-   X(xcb_list_fonts_reply) X(xcb_list_fonts_names_iterator) X(xcb_str_next) X(xcb_str_name) X(xcb_str_name_length)
+   X(xcb_list_fonts_reply) X(xcb_list_fonts_names_iterator) X(xcb_str_next) X(xcb_str_name) X(xcb_str_name_length) \
+   X(xcb_create_pixmap) X(xcb_free_pixmap) X(xcb_get_image) X(xcb_get_image_reply) X(xcb_get_image_data) \
+   X(xcb_get_image_data_length)
 #define SCORBIT_XCB_SHAPE(X) \
    X(xcb_shape_id) X(xcb_shape_query_version) X(xcb_shape_query_version_reply) X(xcb_shape_rectangles)
 #define SCORBIT_XCB_RANDR(X) \
@@ -1053,6 +1055,12 @@ public:
          why = "the X screen is not 24-bit TrueColor";
          return false;
       }
+      windowDepth = depth;
+      // A turned banner is drawn upright off screen and its words turned: they must be 32 bits a pixel.
+      const xcb_format_t* formats = x.xcb_setup_pixmap_formats(x.xcb_get_setup(c));
+      for (int i = 0; i < x.xcb_setup_pixmap_formats_length(x.xcb_get_setup(c)); i++)
+         if (formats[i].depth == depth && formats[i].bits_per_pixel == 32)
+            wordPixels = true;
       scale = ReadScale();
       textPx = std::max(1, static_cast<int>(std::lround(BANNER_TEXT_HEIGHT * scale)));
       if (!OpenFonts(why))
@@ -1090,10 +1098,11 @@ public:
       return true;
    }
 
-   void SetText(const BannerText& banner, BannerPosition at)
+   void SetText(const BannerText& banner, BannerPosition at, const BannerView& turnedWith)
    {
-      // The position needs no new layout: Follow places the banner every tick.
+      // The position and view need no new layout here: Follow lays out and places it every tick.
       position = at;
+      view = turnedWith;
       if (banner == text)
          return;
       text = banner;
@@ -1115,10 +1124,18 @@ public:
          x.xcb_flush(c);
          return true;
       }
-      if (!laidOut || area.w != laidOutWidth)
-         Layout(area.w);
-      const Rect at { area.x + (area.w - size.w) / 2, area.y + static_cast<int>(std::lround(BannerTopOffset(position, area.h, size.h, scale))),
-         size.w, size.h };
+      // Without 32-bit pixels it can't be turned, and is drawn upright at the area's bottom instead.
+      const int nowTurns = wordPixels ? BannerQuarterTurns(view, area.w, area.h) : 0;
+      double playfieldW = 0, playfieldH = 0;
+      BannerPlayfieldSize(nowTurns, area.w, area.h, playfieldW, playfieldH);
+      if (!laidOut || static_cast<int>(playfieldW) != laidOutWidth)
+         Layout(static_cast<int>(playfieldW));
+      if (nowTurns != turns)
+         dirty = true;
+      turns = nowTurns;
+      const BannerRect spot = PlaceBanner(position, turns, area.w, area.h, size.w, size.h, scale);
+      const Rect at { area.x + static_cast<int>(std::lround(spot.x)), area.y + static_cast<int>(std::lround(spot.y)),
+         static_cast<int>(std::lround(spot.w)), static_cast<int>(std::lround(spot.h)) };
       if (!(at == placed))
       {
          const uint32_t geometry[] = { static_cast<uint32_t>(at.x), static_cast<uint32_t>(at.y), static_cast<uint32_t>(at.w),
@@ -1293,13 +1310,61 @@ private:
          static_cast<uint32_t>(runs.size()), runs.data());
    }
 
+   // Upright straight into the window, or, turned with the playfield, upright into a pixmap whose
+   // words are then turned into the window: core fonts draw only upright.
    void Draw()
    {
       dirty = false;
+      if (turns == 0)
+      {
+         DrawUpright(window);
+         return;
+      }
+      const xcb_pixmap_t pixmap = x.xcb_generate_id(c);
+      x.xcb_create_pixmap(c, windowDepth, pixmap, window, static_cast<uint16_t>(size.w), static_cast<uint16_t>(size.h));
+      DrawUpright(pixmap);
+      xcb_get_image_reply_t* reply = x.xcb_get_image_reply(c,
+         x.xcb_get_image(c, XCB_IMAGE_FORMAT_Z_PIXMAP, pixmap, 0, 0, static_cast<uint16_t>(size.w), static_cast<uint16_t>(size.h), ~0u),
+         nullptr);
+      x.xcb_free_pixmap(c, pixmap);
+      const size_t words = static_cast<size_t>(size.w) * size.h;
+      if (reply == nullptr || static_cast<size_t>(x.xcb_get_image_data_length(reply)) < words * 4)
+      {
+         std::free(reply);
+         return;
+      }
+      std::vector<uint32_t> upright(words);
+      std::memcpy(upright.data(), x.xcb_get_image_data(reply), words * 4);
+      std::free(reply);
+      // The server's own byte order both ways, so each word moves whole.
+      const int outW = placed.w, outH = placed.h;
+      std::vector<uint32_t> out(static_cast<size_t>(outW) * outH);
+      for (int y = 0; y < outH; y++)
+         for (int x0 = 0; x0 < outW; x0++)
+         {
+            int u = 0, v = 0;
+            BannerSourcePixel(turns, size.w, size.h, x0, y, u, v);
+            out[static_cast<size_t>(y) * outW + x0] = u >= 0 && v >= 0 && u < size.w && v < size.h ? upright[static_cast<size_t>(v) * size.w + u] : 0;
+         }
+      // Split by rows to stay under the server's request size.
+      const size_t maxBytes = static_cast<size_t>(x.xcb_get_maximum_request_length(c)) * 4 - 64;
+      const int rowBytes = outW * 4;
+      const int rows = std::max(1, static_cast<int>(maxBytes / static_cast<size_t>(rowBytes)));
+      for (int y = 0; y < outH; y += rows)
+      {
+         const int n = std::min(rows, outH - y);
+         x.xcb_put_image(c, XCB_IMAGE_FORMAT_Z_PIXMAP, window, gc, static_cast<uint16_t>(outW), static_cast<uint16_t>(n), 0,
+            static_cast<int16_t>(y), 0, windowDepth, static_cast<uint32_t>(n * rowBytes),
+            reinterpret_cast<const uint8_t*>(out.data() + static_cast<size_t>(y) * outW));
+      }
+   }
+
+   void DrawUpright(xcb_drawable_t target)
+   {
       const uint32_t box[] = { Box() };
       x.xcb_change_gc(c, gc, XCB_GC_FOREGROUND, box);
-      const xcb_rectangle_t whole { 0, 0, static_cast<uint16_t>(placed.w), static_cast<uint16_t>(placed.h) };
-      x.xcb_poly_fill_rectangle(c, window, gc, 1, &whole);
+      const xcb_rectangle_t whole { 0, 0, static_cast<uint16_t>(size.w), static_cast<uint16_t>(size.h) };
+      x.xcb_poly_fill_rectangle(c, target, gc, 1, &whole);
 
       // The icon, level with the first line; its glyph is cut out of it in black.
       const bool triangle = text.icon == BannerIcon::Problem;
@@ -1309,12 +1374,12 @@ private:
       {
          const xcb_point_t points[] = { { static_cast<int16_t>(pad + icon / 2), static_cast<int16_t>(pad) },
             { static_cast<int16_t>(pad + icon), static_cast<int16_t>(pad + icon) }, { static_cast<int16_t>(pad), static_cast<int16_t>(pad + icon) } };
-         x.xcb_fill_poly(c, window, gc, XCB_POLY_SHAPE_CONVEX, XCB_COORD_MODE_ORIGIN, 3, points);
+         x.xcb_fill_poly(c, target, gc, XCB_POLY_SHAPE_CONVEX, XCB_COORD_MODE_ORIGIN, 3, points);
       }
       else
       {
          const xcb_arc_t disc { static_cast<int16_t>(pad), static_cast<int16_t>(pad), static_cast<uint16_t>(icon), static_cast<uint16_t>(icon), 0, 360 * 64 };
-         x.xcb_poly_fill_arc(c, window, gc, 1, &disc);
+         x.xcb_poly_fill_arc(c, target, gc, 1, &disc);
       }
       const char glyph = triangle ? '!' : text.icon == BannerIcon::Unknown ? '?' : 'i';
       int ascent = 0, descent = 0, width = 0;
@@ -1326,7 +1391,7 @@ private:
       const uint32_t ink[] = { Pixel(BANNER_BLACK), glyphFont };
       x.xcb_change_gc(c, gc, XCB_GC_FOREGROUND | XCB_GC_FONT, ink);
       const uint8_t item[] = { 1, 0, static_cast<uint8_t>(glyph) };  // one TEXTITEM8: length, delta, the character
-      x.xcb_poly_text_8(c, window, gc, static_cast<int16_t>(gx), static_cast<int16_t>(gy), sizeof(item), item);
+      x.xcb_poly_text_8(c, target, gc, static_cast<int16_t>(gx), static_cast<int16_t>(gy), sizeof(item), item);
 
       const uint32_t textInk[] = { Pixel(BANNER_TEXT_RGB), Box(), font };
       x.xcb_change_gc(c, gc, XCB_GC_FOREGROUND | XCB_GC_BACKGROUND | XCB_GC_FONT, textInk);
@@ -1334,7 +1399,7 @@ private:
       int baseline = pad + (inner - textHeight) / 2 + fontAscent;
       for (const std::string& l : lines)
       {
-         x.xcb_image_text_8(c, static_cast<uint8_t>(std::min<size_t>(l.size(), 255)), window, gc, static_cast<int16_t>(pad + icon + pad),
+         x.xcb_image_text_8(c, static_cast<uint8_t>(std::min<size_t>(l.size(), 255)), target, gc, static_cast<int16_t>(pad + icon + pad),
             static_cast<int16_t>(baseline), l.c_str());
          baseline += line;
       }
@@ -1391,6 +1456,10 @@ private:
    bool argb = false;
    BannerText text;
    BannerPosition position = BannerPosition::Bottom;
+   BannerView view;
+   int turns = 0;              // quarter turns it was last placed with
+   uint8_t windowDepth = 24;
+   bool wordPixels = false;    // 32 bits a pixel at the window's depth, so a turned banner can be drawn
    std::vector<std::string> lines;
    bool laidOut = false;
    int laidOutWidth = 0;
@@ -1583,11 +1652,11 @@ bool StatusBannerSupported()
    return MakeBanner();
 }
 
-bool ShowStatusBanner(const BannerText& text, BannerPosition position, double lifetimeSeconds)
+bool ShowStatusBanner(const BannerText& text, BannerPosition position, const BannerView& view, double lifetimeSeconds)
 {
    if (!MakeBanner())
       return false;
-   banner->SetText(text, position);
+   banner->SetText(text, position, view);
    bannerUp = true;
    bannerUntil = Clock::now() + std::chrono::milliseconds(static_cast<int64_t>(lifetimeSeconds * 1000));
    // A banner that could not be drawn hands the alert to VPX's notice.

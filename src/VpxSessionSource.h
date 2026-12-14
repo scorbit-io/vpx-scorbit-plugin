@@ -24,6 +24,7 @@
 #include "MemoryBridge.h"
 #include "ReadBack.h"
 #include "SocketWorker.h"
+#include "StatusBanner.h"
 #include "StatusNotice.h"
 
 #include "plugins/ControllerPlugin.h"
@@ -162,6 +163,9 @@ private:
    // Machine id declared, paths captured, and no ROM running.
    bool AuthoredReady() const;
 
+   // The playfield's view while a table plays, for turning the banner with it.
+   BannerView ActiveView();
+
    const MsgPluginAPI* const m_msgApi;
    const uint32_t m_endpointId;
    VPXPluginAPI* const m_vpxApi;
@@ -216,6 +220,7 @@ private:
    bool m_bannerUnavailableLogged = false;
    std::string m_bannerAlert;                         // the text the banner shows, empty when none
    std::chrono::steady_clock::time_point m_bannerShownAt { };
+   BannerView m_loggedView { -1, 0.f };  // logged when it changes, to read a rig's rotation from the log
    StatusRecord m_scriptStatus;                    // API thread only
    std::unique_ptr<StatusRecord> m_statusPending;  // taken for the script, not yet shown to the notifier
 
