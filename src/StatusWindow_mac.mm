@@ -354,21 +354,22 @@ bool UpdateStatusWindow(int corner, const LightView& view, double opacity, bool 
 }
 
 // --- The status alert banner (docs/status-banner.md) ---------------------------------------
-// A third panel of the same kind, centred a quarter of the way down the playfield's screen,
-// shown only while an alert is up. Released, and its last transaction flushed, at unload.
+// A third panel of the same kind, centred at the bottom of the playfield window or above VPX's
+// notices (StatusBannerPosition), shown only while an alert is up. Released, and its last transaction flushed, at unload.
 
 static NSPanel* bannerPanel = nil;
 static NSTextField* bannerField = nil;
 static CAShapeLayer* bannerShape = nil;
 static CATextLayer* bannerGlyph = nil;
 static BannerText bannerShown;
+static BannerPosition bannerPosition = BannerPosition::Bottom;
 static NSRect bannerArea = NSZeroRect;
 static bool bannerUp = false;
 static std::chrono::steady_clock::time_point bannerUntil { };
 
-static NSColor* BannerYellow()
+static NSColor* BannerColour(uint32_t rgb, CGFloat alpha = 1)
 {
-   return [NSColor colorWithSRGBRed:1 green:212 / 255.0 blue:0 alpha:1];
+   return [NSColor colorWithSRGBRed:(rgb >> 16 & 0xFF) / 255.0 green:(rgb >> 8 & 0xFF) / 255.0 blue:(rgb & 0xFF) / 255.0 alpha:alpha];
 }
 
 static void BuildBanner()
@@ -388,7 +389,7 @@ static void BuildBanner()
       | NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
    bannerPanel.contentView.wantsLayer = YES;
    CALayer* root = bannerPanel.contentView.layer;
-   root.backgroundColor = [NSColor blackColor].CGColor;
+   root.backgroundColor = BannerColour(0x000000, BANNER_BOX_OPACITY).CGColor;
    bannerShape = [CAShapeLayer layer];
    [root addSublayer:bannerShape];
    bannerGlyph = [CATextLayer layer];
@@ -396,7 +397,7 @@ static void BuildBanner()
    bannerGlyph.foregroundColor = [NSColor blackColor].CGColor;
    [root addSublayer:bannerGlyph];
    bannerField = [NSTextField labelWithString:Heap("")];
-   bannerField.textColor = BannerYellow();
+   bannerField.textColor = BannerColour(BANNER_TEXT_RGB);
    bannerField.lineBreakMode = NSLineBreakByWordWrapping;
    bannerField.maximumNumberOfLines = BANNER_MAX_LINES;
    bannerField.cell.truncatesLastVisibleLine = YES;
@@ -412,7 +413,7 @@ static NSRect PlayfieldArea()
 }
 
 // Sizes and places the banner for its text within this area, in points (docs/status-banner.md, "Size").
-static void LayoutBanner(const BannerText& banner, NSRect area, NSScreen* screen)
+static void LayoutBanner(const BannerText& banner, BannerPosition position, NSRect area, NSScreen* screen)
 {
    const CGFloat height = BANNER_TEXT_HEIGHT;
    NSFont* font = [NSFont boldSystemFontOfSize:height];
@@ -436,7 +437,7 @@ static void LayoutBanner(const BannerText& banner, NSRect area, NSScreen* screen
    const CGFloat boxHeight = pad + inner + pad;
    bannerField.frame = NSMakeRect(pad + icon + pad, pad + (inner - fit.height) / 2, fit.width, fit.height);
    [bannerPanel setContentSize:NSMakeSize(width, boxHeight)];
-   const CGFloat top = NSMaxY(area) - BannerTopOffset(NSHeight(area), boxHeight, BANNER_GAP);
+   const CGFloat top = NSMaxY(area) - BannerTopOffset(position, NSHeight(area), boxHeight, 1);
    [bannerPanel setFrameOrigin:NSMakePoint(std::round(NSMidX(area) - width / 2), std::round(top - boxHeight))];
 
    // The icon sits level with the first line: a yellow triangle for a problem, else a white disc.
@@ -458,7 +459,7 @@ static void LayoutBanner(const BannerText& banner, NSRect area, NSScreen* screen
       CGPathAddEllipseInRect(path, nullptr, box);
    bannerShape.path = path;
    CGPathRelease(path);
-   bannerShape.fillColor = problem ? BannerYellow().CGColor : [NSColor whiteColor].CGColor;
+   bannerShape.fillColor = BannerColour(problem ? BANNER_PROBLEM_RGB : BANNER_ICON_RGB).CGColor;
    const CGFloat glyphSize = std::round(icon * (problem ? 0.55 : 0.65));
    bannerGlyph.font = (__bridge CFTypeRef)[NSFont boldSystemFontOfSize:glyphSize];
    bannerGlyph.fontSize = glyphSize;
@@ -482,7 +483,7 @@ bool StatusBannerSupported()
    }
 }
 
-bool ShowStatusBanner(const BannerText& banner, double lifetimeSeconds)
+bool ShowStatusBanner(const BannerText& banner, BannerPosition position, double lifetimeSeconds)
 {
    @autoreleasepool
    {
@@ -492,10 +493,11 @@ bool ShowStatusBanner(const BannerText& banner, double lifetimeSeconds)
       if (bannerPanel == nil)
          return false;
       const NSRect area = PlayfieldArea();
-      if (!(banner == bannerShown) || !NSEqualRects(area, bannerArea))
+      if (!(banner == bannerShown) || position != bannerPosition || !NSEqualRects(area, bannerArea))
       {
-         LayoutBanner(banner, area, PlayfieldScreen());
+         LayoutBanner(banner, position, area, PlayfieldScreen());
          bannerShown = banner;
+         bannerPosition = position;
          bannerArea = area;
       }
       bannerUp = true;
@@ -550,7 +552,7 @@ bool TickStatusBanner(bool release)
          const NSRect area = PlayfieldArea();
          if (!NSEqualRects(area, bannerArea))
          {
-            LayoutBanner(bannerShown, area, PlayfieldScreen());
+            LayoutBanner(bannerShown, bannerPosition, area, PlayfieldScreen());
             bannerArea = area;
          }
       }

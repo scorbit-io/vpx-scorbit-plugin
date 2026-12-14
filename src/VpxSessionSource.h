@@ -43,10 +43,11 @@ namespace Scorbit
 class VpxSessionSource final : public ISessionSource, public IOverlayTarget
 {
 public:
-   // showStatus, statusNotices and statusBanner read [Plugin.Scorbit] ShowStatus, StatusNotices and
-   // StatusBanner; they are read every frame, so a change applies at once.
+   // showStatus, statusNotices, statusBanner and statusBannerPosition read [Plugin.Scorbit] ShowStatus,
+   // StatusNotices, StatusBanner and StatusBannerPosition; they are read every frame, so a change
+   // applies at once (the position at the next alert).
    VpxSessionSource(const MsgPluginAPI* msgApi, uint32_t endpointId, VPXPluginAPI* vpxApi, DmdTap& tap, DmdOverlay& overlay,
-      int (*showStatus)(), int (*statusNotices)(), int (*statusBanner)());
+      int (*showStatus)(), int (*statusNotices)(), int (*statusBanner)(), int (*statusBannerPosition)());
    ~VpxSessionSource() override;
 
    VpxSessionSource(const VpxSessionSource&) = delete;
@@ -169,6 +170,7 @@ private:
    int (*const m_showStatus)();
    int (*const m_statusNotices)();
    int (*const m_statusBanner)();
+   int (*const m_statusBannerPosition)();
    const unsigned int m_gameStartMsgId;
    const unsigned int m_gameEndMsgId;
    const unsigned int m_prepareFrameMsgId;
@@ -209,7 +211,7 @@ private:
    StatusNotifier m_notifier; // API thread only, as is the handle
    PinMameHint m_pinmameHint; // API thread only
    unsigned int m_noticeHandle = 0;
-   std::chrono::steady_clock::time_point m_noticePostedAt { }; // VPX's notice, as the handle
+   std::chrono::steady_clock::time_point m_noticeUntil { }; // when VPX drops the notice the handle names
    bool m_bannerBlocked = false; // no window can cover VPX's display mode, read at table start
    bool m_bannerUnavailableLogged = false;
    std::string m_bannerAlert;                         // the text the banner shows, empty when none

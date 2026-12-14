@@ -29,7 +29,7 @@ static constexpr size_t LOG_QUEUE_LIMIT = 256;
 static constexpr int NOTICE_MS = static_cast<int>(std::chrono::milliseconds(StatusNotifier::NOTICE_LIFETIME).count());
 
 VpxSessionSource::VpxSessionSource(const MsgPluginAPI* msgApi, uint32_t endpointId, VPXPluginAPI* vpxApi, DmdTap& tap, DmdOverlay& overlay,
-   int (*showStatus)(), int (*statusNotices)(), int (*statusBanner)())
+   int (*showStatus)(), int (*statusNotices)(), int (*statusBanner)(), int (*statusBannerPosition)())
    : m_msgApi(msgApi)
    , m_endpointId(endpointId)
    , m_vpxApi(vpxApi)
@@ -38,6 +38,7 @@ VpxSessionSource::VpxSessionSource(const MsgPluginAPI* msgApi, uint32_t endpoint
    , m_showStatus(showStatus)
    , m_statusNotices(statusNotices)
    , m_statusBanner(statusBanner)
+   , m_statusBannerPosition(statusBannerPosition)
    , m_gameStartMsgId(msgApi->GetMsgID(VPXPI_NAMESPACE, VPXPI_EVT_ON_GAME_START))
    , m_gameEndMsgId(msgApi->GetMsgID(VPXPI_NAMESPACE, VPXPI_EVT_ON_GAME_END))
    , m_prepareFrameMsgId(msgApi->GetMsgID(VPXPI_NAMESPACE, VPXPI_EVT_ON_PREPARE_FRAME))
@@ -234,8 +235,8 @@ void VpxSessionSource::PostStatusNotice()
 
 void VpxSessionSource::Present(const NoticeAction& action, const char* takenDownWhy, std::chrono::steady_clock::time_point now)
 {
-   // VPX still shows a notice of ours: it lives NOTICE_LIFETIME from its post.
-   const bool noticeUp = m_noticeHandle != 0 && now - m_noticePostedAt < StatusNotifier::NOTICE_LIFETIME;
+   // VPX still shows a notice of ours: NOTICE_LIFETIME from its post, or what was left of a lost banner.
+   const bool noticeUp = m_noticeHandle != 0 && now < m_noticeUntil;
    // Every action replaces or takes down what the banner shows; only a banner post sets it again.
    m_bannerAlert.clear();
    if (action.kind == NoticeAction::Kind::Expire)
@@ -246,7 +247,7 @@ void VpxSessionSource::Present(const NoticeAction& action, const char* takenDown
       // disappear time); once VPX has dropped it, that would push the text again for a frame.
       if (noticeUp)
          m_noticeHandle = m_vpxApi->UpdateNotification(m_noticeHandle, action.text.c_str(), 0);
-      m_noticePostedAt = { }; // taken down: never taken down again, which would push it for a frame
+      m_noticeUntil = { }; // taken down: never taken down again, which would push it for a frame
       return;
    }
    // The banner where it can show (docs/status-banner.md), else VPX's notice; one at a time.
@@ -259,17 +260,18 @@ void VpxSessionSource::Present(const NoticeAction& action, const char* takenDown
       HideStatusBanner();
       if (noticeUp)
          m_noticeHandle = m_vpxApi->UpdateNotification(m_noticeHandle, action.text.c_str(), 0);
-      m_noticePostedAt = { };
+      m_noticeUntil = { };
       return;
    }
-   if (banner && ShowStatusBanner(text, std::chrono::duration<double>(StatusNotifier::NOTICE_LIFETIME).count()))
+   const BannerPosition position = BannerPositionFor(m_statusBannerPosition != nullptr ? m_statusBannerPosition() : 0);
+   if (banner && ShowStatusBanner(text, position, std::chrono::duration<double>(BANNER_LIFETIME).count()))
    {
       LOGI("Status notice (banner): "s + action.text);
       m_bannerAlert = action.text;
       m_bannerShownAt = now;
       if (noticeUp)
          m_noticeHandle = m_vpxApi->UpdateNotification(m_noticeHandle, action.text.c_str(), 0);
-      m_noticePostedAt = { };
+      m_noticeUntil = { };
       return;
    }
    HideStatusBanner();
@@ -281,20 +283,20 @@ void VpxSessionSource::Present(const NoticeAction& action, const char* takenDown
    LOGI("Status notice: "s + action.text);
    // Updates ours in place while VPX still shows it, else posts a new one (vpinball #4228).
    m_noticeHandle = m_vpxApi->UpdateNotification(m_noticeHandle, action.text.c_str(), NOTICE_MS);
-   m_noticePostedAt = now;
+   m_noticeUntil = now + StatusNotifier::NOTICE_LIFETIME;
 }
 
 void VpxSessionSource::BannerLost(std::chrono::steady_clock::time_point now)
 {
    const std::string text = std::move(m_bannerAlert);
    m_bannerAlert.clear();
-   const int left = BannerRemainingMs(m_bannerShownAt, now, StatusNotifier::NOTICE_LIFETIME);
+   const int left = BannerRemainingMs(m_bannerShownAt, now, BANNER_LIFETIME);
    if (text.empty() || left == 0 || m_vpxApi == nullptr)
       return;
    LOGI("Status banner lost mid-display, VPX's notice instead: "s + text);
    m_noticeHandle = m_vpxApi->UpdateNotification(m_noticeHandle, text.c_str(), left);
-   // Dated from the banner's post, so it is taken down and expires as the banner would have.
-   m_noticePostedAt = m_bannerShownAt;
+   // VPX drops it when the banner would have gone, so it is never taken down after that.
+   m_noticeUntil = now + std::chrono::milliseconds(left);
 }
 
 void VpxSessionSource::DeclareMachine(const std::string& machineId)

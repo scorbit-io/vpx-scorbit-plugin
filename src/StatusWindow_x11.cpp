@@ -1015,11 +1015,10 @@ private:
    std::vector<uint32_t> image;
 };
 
-// The status alert banner (docs/status-banner.md): a window of the light's kind, opaque, centred
-// in the playfield a quarter of the way down. Static, so it needs no thread: the API thread's tick
-// (TickStatusBanner) places, raises and hides it, on a connection of the banner's own.
-constexpr uint32_t BANNER_YELLOW = 0xffd400;  // #FFD400
-constexpr uint32_t BANNER_WHITE = 0xffffff;
+// The status alert banner (docs/status-banner.md): a window of the light's kind, centred at the
+// bottom of the playfield or above VPX's notices (StatusBannerPosition). Static, so it needs no
+// thread: the API thread's tick (TickStatusBanner) places, raises and hides it, on a connection of
+// the banner's own.
 constexpr uint32_t BANNER_BLACK = 0x000000;
 
 class Banner : public Display
@@ -1030,14 +1029,26 @@ public:
    {
       if (!Connect(why))
          return false;
-      // Opaque, so the root visual will do: no colormap, and no compositor needed.
+      // An ARGB visual lets a compositor show the playfield through the box; without one, or with no
+      // compositor running, the box is opaque.
       bool trueColor = false;
+      xcb_visualid_t visual = screen->root_visual;
+      uint8_t depth = screen->root_depth;
       for (auto d = x.xcb_screen_allowed_depths_iterator(screen); d.rem > 0; x.xcb_depth_next(&d))
          for (auto v = x.xcb_depth_visuals_iterator(d.data); v.rem > 0; x.xcb_visualtype_next(&v))
+         {
+            const bool rgb = v.data->_class == XCB_VISUAL_CLASS_TRUE_COLOR && v.data->red_mask == 0xff0000
+               && v.data->green_mask == 0xff00 && v.data->blue_mask == 0xff;
             if (v.data->visual_id == screen->root_visual)
-               trueColor = v.data->_class == XCB_VISUAL_CLASS_TRUE_COLOR && v.data->red_mask == 0xff0000
-                  && v.data->green_mask == 0xff00 && v.data->blue_mask == 0xff;
-      if (!trueColor)
+               trueColor = rgb;
+            if (rgb && d.data->depth == 32 && !argb)
+            {
+               argb = true;
+               visual = v.data->visual_id;
+               depth = 32;
+            }
+         }
+      if (!trueColor && !argb)
       {
          why = "the X screen is not 24-bit TrueColor";
          return false;
@@ -1048,9 +1059,17 @@ public:
          return false;
 
       window = x.xcb_generate_id(c);
-      const uint32_t values[] = { Pixel(BANNER_BLACK), 0, 1, XCB_EVENT_MASK_EXPOSURE };
-      x.xcb_create_window(c, screen->root_depth, window, root, 0, 0, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT, screen->root_visual,
-         XCB_CW_BACK_PIXEL | XCB_CW_BORDER_PIXEL | XCB_CW_OVERRIDE_REDIRECT | XCB_CW_EVENT_MASK, values);
+      uint32_t mask = XCB_CW_BACK_PIXEL | XCB_CW_BORDER_PIXEL | XCB_CW_OVERRIDE_REDIRECT | XCB_CW_EVENT_MASK;
+      std::vector<uint32_t> values { Box(), 0, 1, XCB_EVENT_MASK_EXPOSURE };
+      if (argb)
+      {
+         // A visual other than its parent's needs a colormap of its own.
+         const xcb_colormap_t colormap = x.xcb_generate_id(c);
+         x.xcb_create_colormap(c, XCB_COLORMAP_ALLOC_NONE, colormap, root, visual);
+         mask |= XCB_CW_COLORMAP;
+         values.push_back(colormap);
+      }
+      x.xcb_create_window(c, depth, window, root, 0, 0, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT, visual, mask, values.data());
       x.xcb_shape_rectangles(c, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT, XCB_CLIP_ORDERING_UNSORTED, window, 0, 0, 0, nullptr);
       static constexpr char CLASS[] = "scorbit-status-banner\0Scorbit";
       x.xcb_change_property(c, XCB_PROP_MODE_REPLACE, window, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 8, sizeof(CLASS), CLASS);
@@ -1071,8 +1090,10 @@ public:
       return true;
    }
 
-   void SetText(const BannerText& banner)
+   void SetText(const BannerText& banner, BannerPosition at)
    {
+      // The position needs no new layout: Follow places the banner every tick.
+      position = at;
       if (banner == text)
          return;
       text = banner;
@@ -1096,7 +1117,7 @@ public:
       }
       if (!laidOut || area.w != laidOutWidth)
          Layout(area.w);
-      const Rect at { area.x + (area.w - size.w) / 2, area.y + static_cast<int>(std::lround(BannerTopOffset(area.h, size.h, BANNER_GAP * scale))),
+      const Rect at { area.x + (area.w - size.w) / 2, area.y + static_cast<int>(std::lround(BannerTopOffset(position, area.h, size.h, scale))),
          size.w, size.h };
       if (!(at == placed))
       {
@@ -1213,9 +1234,15 @@ private:
       return TextExtents(f, "x", ascent, descent, width) ? f : 0;
    }
 
-   uint32_t Pixel(uint32_t rgb) const { return screen->root_depth == 32 ? 0xff000000u | rgb : rgb; }
+   // An opaque colour, with its alpha byte where the window has one.
+   uint32_t Pixel(uint32_t rgb) const { return argb || screen->root_depth == 32 ? 0xff000000u | rgb : rgb; }
+   // The box: black, premultiplied at BANNER_BOX_OPACITY with an ARGB visual, else opaque.
+   uint32_t Box() const
+   {
+      return argb ? static_cast<uint32_t>(std::lround(BANNER_BOX_OPACITY * 255)) << 24 : Pixel(BANNER_BLACK);
+   }
 
-   // Sizes from docs/status-banner.md, "Size": wrapped to 60% of the playfield's width, three lines
+   // Sizes from docs/status-banner.md, "Size": wrapped to 60% of the playfield's width, two lines
    // at most, the last ending in "..." when the text is longer (Latin-1 has no ellipsis).
    void Layout(int areaWidth)
    {
@@ -1269,14 +1296,14 @@ private:
    void Draw()
    {
       dirty = false;
-      const uint32_t black[] = { Pixel(BANNER_BLACK) };
-      x.xcb_change_gc(c, gc, XCB_GC_FOREGROUND, black);
+      const uint32_t box[] = { Box() };
+      x.xcb_change_gc(c, gc, XCB_GC_FOREGROUND, box);
       const xcb_rectangle_t whole { 0, 0, static_cast<uint16_t>(placed.w), static_cast<uint16_t>(placed.h) };
       x.xcb_poly_fill_rectangle(c, window, gc, 1, &whole);
 
       // The icon, level with the first line; its glyph is cut out of it in black.
       const bool triangle = text.icon == BannerIcon::Problem;
-      const uint32_t shape[] = { Pixel(triangle ? BANNER_YELLOW : BANNER_WHITE) };
+      const uint32_t shape[] = { Pixel(triangle ? BANNER_PROBLEM_RGB : BANNER_ICON_RGB) };
       x.xcb_change_gc(c, gc, XCB_GC_FOREGROUND, shape);
       if (triangle)
       {
@@ -1301,7 +1328,7 @@ private:
       const uint8_t item[] = { 1, 0, static_cast<uint8_t>(glyph) };  // one TEXTITEM8: length, delta, the character
       x.xcb_poly_text_8(c, window, gc, static_cast<int16_t>(gx), static_cast<int16_t>(gy), sizeof(item), item);
 
-      const uint32_t textInk[] = { Pixel(BANNER_YELLOW), Pixel(BANNER_BLACK), font };
+      const uint32_t textInk[] = { Pixel(BANNER_TEXT_RGB), Box(), font };
       x.xcb_change_gc(c, gc, XCB_GC_FOREGROUND | XCB_GC_BACKGROUND | XCB_GC_FONT, textInk);
       const int inner = std::max(textHeight, icon);
       int baseline = pad + (inner - textHeight) / 2 + fontAscent;
@@ -1361,7 +1388,9 @@ private:
    int fontAscent = 0, fontDescent = 0, glyphAscent = 0, glyphDescent = 0;
    double scale = 1;
    int textPx = 1, line = 1, pad = 1, icon = 1, textHeight = 1;
+   bool argb = false;
    BannerText text;
+   BannerPosition position = BannerPosition::Bottom;
    std::vector<std::string> lines;
    bool laidOut = false;
    int laidOutWidth = 0;
@@ -1554,11 +1583,11 @@ bool StatusBannerSupported()
    return MakeBanner();
 }
 
-bool ShowStatusBanner(const BannerText& text, double lifetimeSeconds)
+bool ShowStatusBanner(const BannerText& text, BannerPosition position, double lifetimeSeconds)
 {
    if (!MakeBanner())
       return false;
-   banner->SetText(text);
+   banner->SetText(text, position);
    bannerUp = true;
    bannerUntil = Clock::now() + std::chrono::milliseconds(static_cast<int64_t>(lifetimeSeconds * 1000));
    // A banner that could not be drawn hands the alert to VPX's notice.

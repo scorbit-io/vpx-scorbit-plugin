@@ -523,14 +523,14 @@ bool UpdateStatusWindow(int corner, const LightView& view, double opacity, bool 
 }
 
 // --- The status alert banner (docs/status-banner.md) ---------------------------------------
-// A third window of the light's kind, centred in the playfield window a quarter of the way down,
-// shown only while an alert is up and VPX is in front. Destroyed, with its class, at unload.
+// A third window of the light's kind, centred at the bottom of the playfield window or above VPX's
+// notices (StatusBannerPosition), shown only while an alert is up and VPX is in front. Destroyed,
+// with its class, at unload.
 
 namespace
 {
 
 constexpr wchar_t BANNER_CLASS[] = L"ScorbitStatusBanner";
-constexpr uint32_t BANNER_R = 0xFF, BANNER_G = 0xD4, BANNER_B = 0x00;  // #FFD400
 
 HWND bannerWindow = nullptr;
 HWND bannerPlayfield = nullptr;  // the playfield it was last placed over
@@ -539,6 +539,7 @@ bool bannerFailed = false;     // the window could not be made: VPX's notice, fo
 bool bannerUp = false;
 Clock::time_point bannerUntil;
 BannerText bannerText;
+BannerPosition bannerPosition = BannerPosition::Bottom;
 RECT bannerArea { };           // the playfield's client area it was laid out for, in screen pixels
 double bannerScale = 0;
 bool bannerDrawn = false;
@@ -710,10 +711,10 @@ std::wstring FitBannerText(HDC screen, HFONT font, const std::wstring& text, UIN
    return cut(fits);
 }
 
-// Lays out and draws the banner for this area (docs/status-banner.md, "Size"): 20 DIPs x DPI / 96,
-// as a character height (a negative lfHeight), solid black, yellow text, the icon level with the
-// first line. Grayscale antialiasing, since ClearType's colour fringes have no alpha.
-bool DrawBanner(const BannerText& banner, const RECT& area, double scale)
+// Lays out and draws the banner for this area (docs/status-banner.md, "Size"): BANNER_TEXT_HEIGHT
+// DIPs x DPI / 96, as a character height (a negative lfHeight), the icon level with the first line.
+// Grayscale antialiasing, since ClearType's colour fringes have no alpha.
+bool DrawBanner(const BannerText& banner, BannerPosition position, const RECT& area, double scale)
 {
    const HDC screen = GetDC(nullptr);
    if (screen == nullptr)
@@ -739,7 +740,7 @@ bool DrawBanner(const BannerText& banner, const RECT& area, double scale)
       const int icon = line;
       const int maxText = std::max(1, static_cast<int>(BANNER_MAX_WIDTH * (area.right - area.left)) - 3 * pad - icon);
       const UINT format = DT_WORDBREAK | DT_NOPREFIX | DT_LEFT | DT_TOP;
-      // At most three lines, the last ending in an ellipsis when the text is longer.
+      // At most BANNER_MAX_LINES lines, the last ending in an ellipsis when the text is longer.
       const std::wstring text = FitBannerText(screen, font, Widen(banner.text), format, maxText, BANNER_MAX_LINES * line);
       int textW = 0, textH = 0;
       TextCoverage(screen, font, text, format, maxText, textW, textH, nullptr);
@@ -765,7 +766,13 @@ bool DrawBanner(const BannerText& banner, const RECT& area, double scale)
       // A triangle's middle sits low; its glyph follows it.
       const int glyphShift = banner.icon == BannerIcon::Problem ? static_cast<int>(std::lround(icon * 0.14)) : 0;
       const bool triangle = banner.icon == BannerIcon::Problem;
-      const uint32_t shapeR = 0xFF, shapeG = triangle ? BANNER_G : 0xFF, shapeB = triangle ? BANNER_B : 0xFF;
+      const uint32_t shapeRgb = triangle ? BANNER_PROBLEM_RGB : BANNER_ICON_RGB;
+      const uint32_t boxAlpha = static_cast<uint32_t>(std::lround(BANNER_BOX_OPACITY * 255));
+      // Premultiplied: an opaque colour at coverage c over the dark box.
+      const auto over = [boxAlpha](uint32_t rgb, uint32_t c) {
+         const uint32_t a = c + boxAlpha * (255 - c) / 255;
+         return (a << 24) | (((rgb >> 16 & 0xFF) * c / 255) << 16) | (((rgb >> 8 & 0xFF) * c / 255) << 8) | ((rgb & 0xFF) * c / 255);
+      };
 
       BITMAPINFO info { };
       info.bmiHeader.biSize = sizeof(info.bmiHeader);
@@ -792,33 +799,27 @@ bool DrawBanner(const BannerText& banner, const RECT& area, double scale)
                   p = 0;
                   continue;
                }
-               uint32_t r = 0, g = 0, b = 0;  // opaque black, so each colour is already premultiplied
+               p = over(0, 0);  // the box alone
                const int tx = x - textX, ty = y - textY;
                if (tx >= 0 && ty >= 0 && tx < textW && ty < textH)
-               {
-                  const uint32_t c = textCov[static_cast<size_t>(ty) * textW + tx];
-                  r = BANNER_R * c / 255;
-                  g = BANNER_G * c / 255;
-                  b = BANNER_B * c / 255;
-               }
+                  p = over(BANNER_TEXT_RGB, textCov[static_cast<size_t>(ty) * textW + tx]);
                const int ix = x - pad, iy = y - pad;
                if (ix >= 0 && iy >= 0 && ix < icon && iy < icon)
                {
                   const uint32_t s = ShapeCoverage(triangle, ix, iy, icon);
                   const int gy = iy - glyphShift;
                   const uint32_t k = (glyphOk && gy >= 0 && gy < glyphH && ix < glyphW) ? glyphCov[static_cast<size_t>(gy) * glyphW + ix] : 0;
-                  const uint32_t lit = s * (255 - k) / 255;  // the glyph is cut out of the shape, in black
-                  r = shapeR * lit / 255;
-                  g = shapeG * lit / 255;
-                  b = shapeB * lit / 255;
+                  // The shape is opaque, its glyph cut out of it in black.
+                  const uint32_t lit = s * (255 - k) / 255;
+                  const uint32_t a = s + boxAlpha * (255 - s) / 255;
+                  p = (a << 24) | (((shapeRgb >> 16 & 0xFF) * lit / 255) << 16) | (((shapeRgb >> 8 & 0xFF) * lit / 255) << 8) | ((shapeRgb & 0xFF) * lit / 255);
                }
-               p = 0xFF000000u | (r << 16) | (g << 8) | b;
             }
          GdiFlush();
          SIZE extent { width, height };
          POINT origin { 0, 0 };
          const int areaW = area.right - area.left, areaH = area.bottom - area.top;
-         POINT at { area.left + (areaW - width) / 2, area.top + static_cast<LONG>(std::lround(BannerTopOffset(areaH, height, BANNER_GAP * scale))) };
+         POINT at { area.left + (areaW - width) / 2, area.top + static_cast<LONG>(std::lround(BannerTopOffset(position, areaH, height, scale))) };
          BLENDFUNCTION blend { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
          ok = UpdateLayeredWindow(bannerWindow, screen, &at, &extent, dc, &origin, 0, &blend, ULW_ALPHA) != FALSE;
          SelectObject(dc, previousBitmap);
@@ -861,7 +862,7 @@ bool FollowBanner()
    const double scale = WindowDpi(playfield) / 96.0;
    if (!bannerDrawn || !EqualRect(&area, &bannerArea) || scale != bannerScale)
    {
-      if (!DrawBanner(bannerText, area, scale))
+      if (!DrawBanner(bannerText, bannerPosition, area, scale))
       {
          HideBannerWindow();
          return false;
@@ -890,13 +891,14 @@ bool StatusBannerSupported()
    return MakeBanner();
 }
 
-bool ShowStatusBanner(const BannerText& banner, double lifetimeSeconds)
+bool ShowStatusBanner(const BannerText& banner, BannerPosition position, double lifetimeSeconds)
 {
    if (!MakeBanner())
       return false;
-   if (!(banner == bannerText))
+   if (!(banner == bannerText) || position != bannerPosition)
       bannerDrawn = false;
    bannerText = banner;
+   bannerPosition = position;
    bannerUp = true;
    bannerUntil = Clock::now() + std::chrono::milliseconds(static_cast<int64_t>(lifetimeSeconds * 1000));
    // A banner that could not be drawn hands the alert to VPX's notice.

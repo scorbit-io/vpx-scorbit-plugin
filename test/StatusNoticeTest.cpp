@@ -674,33 +674,58 @@ void TestBanner()
    CHECK((BannerFor("[!]") == BannerText { BannerIcon::Problem, "" }));
    CHECK_MSG((BannerFor("[!x] odd").icon == BannerIcon::Info), "only the three markers count");
 
-   CHECK(BANNER_TEXT_HEIGHT == 20);  // 1.5 times VPX's 13
+   CHECK(BANNER_TEXT_HEIGHT == 14);  // about VPX's 13
+   CHECK(BANNER_MAX_LINES == 2);
+   CHECK(BANNER_BOX_OPACITY == 0.65);
+   CHECK(BANNER_TEXT_RGB == 0xE6E6E6);
+   CHECK(BANNER_PROBLEM_RGB == 0xFFD400);
+   CHECK_MSG(BANNER_LIFETIME < StatusNotifier::NOTICE_LIFETIME, "the banner is up 3 s, VPX's notice keeps 5 s");
 
+   // What the banner lost mid-display hands VPX's notice: the rest of the banner's 3 s, not 5 s.
    const auto shown = std::chrono::steady_clock::now();
-   const std::chrono::milliseconds life = StatusNotifier::NOTICE_LIFETIME;
-   CHECK(BannerRemainingMs(shown, shown, life) == 5000);
-   CHECK(BannerRemainingMs(shown, shown + std::chrono::milliseconds(1200), life) == 3800);
-   CHECK_MSG(BannerRemainingMs(shown, shown + std::chrono::microseconds(4999001), life) == 1, "rounded up, never 0 while up");
+   const std::chrono::milliseconds life = BANNER_LIFETIME;
+   CHECK(BannerRemainingMs(shown, shown, life) == 3000);
+   CHECK(BannerRemainingMs(shown, shown + std::chrono::milliseconds(1200), life) == 1800);
+   CHECK_MSG(BannerRemainingMs(shown, shown + std::chrono::microseconds(2999001), life) == 1, "rounded up, never 0 while up");
    CHECK(BannerRemainingMs(shown, shown + life, life) == 0);
-   CHECK(BannerRemainingMs(shown, shown + std::chrono::seconds(9), life) == 0);
+   CHECK_MSG(BannerRemainingMs(shown, shown + std::chrono::seconds(4), life) == 0, "over before VPX's 5 s would be");
+
+   CHECK(BannerPositionFor(0) == BannerPosition::Bottom);
+   CHECK(BannerPositionFor(1) == BannerPosition::Top);
+   CHECK_MSG(BannerPositionFor(7) == BannerPosition::Bottom, "out of range is the default");
 }
 
-// VPX's notices stack down from a quarter of the playfield window: the banner ends a gap above that
-// line whatever its height, so it never covers one.
-void TestBannerSitsAboveVpxNotices()
+// Bottom (the default): the banner's bottom edge sits BANNER_BOTTOM_GAP above the window's, whatever
+// its height, so a taller banner grows upward.
+void TestBannerSitsAtTheBottom()
+{
+   CHECK(BANNER_BOTTOM_GAP == 24);
+   // 1080-high window, 1x.
+   for (const double h : { 21.0, 40.0 })  // one and two lines
+      CHECK_MSG(BannerTopOffset(BannerPosition::Bottom, 1080, h, 1) + h == 1080 - 24, "bottom 24 DIPs above the window's");
+   // 2160-high window at 2x: the gap scales.
+   CHECK(BannerTopOffset(BannerPosition::Bottom, 2160, 80, 2) == 2160 - 48 - 80);
+   CHECK_MSG(BannerTopOffset(BannerPosition::Bottom, 1080, 40, 1) > VPX_NOTICE_TOP * 1080, "below VPX's notices");
+   CHECK_MSG(BannerTopOffset(BannerPosition::Bottom, 50, 40, 1) == 0, "never above the window: clamped to its top");
+   CHECK(BannerTopOffset(BannerPosition::Bottom, 0, 40, 1) == 0);
+}
+
+// Top: VPX's notices stack down from a quarter of the playfield window; the banner ends a gap above
+// that line whatever its height, so it never covers one.
+void TestBannerTopSitsAboveVpxNotices()
 {
    CHECK(VPX_NOTICE_TOP == 0.25);
    // 1080-high window, 1x: line at 270, gap 10.
-   for (const double h : { 30.0, 56.0, 82.0 })  // one, two and three lines
+   for (const double h : { 21.0, 40.0 })
    {
-      const double top = BannerTopOffset(1080, h, BANNER_GAP);
+      const double top = BannerTopOffset(BannerPosition::Top, 1080, h, 1);
       CHECK_MSG(top + h == 260, "bottom a gap above the line");
       CHECK(top + h < VPX_NOTICE_TOP * 1080);
    }
    // 2160-high window at 2x: gap and banner scale, the line moves with the window.
-   CHECK(BannerTopOffset(2160, 164, BANNER_GAP * 2) == 540 - 20 - 164);
-   CHECK_MSG(BannerTopOffset(200, 82, BANNER_GAP) == 0, "never above the window: clamped to its top");
-   CHECK(BannerTopOffset(0, 82, BANNER_GAP) == 0);
+   CHECK(BannerTopOffset(BannerPosition::Top, 2160, 80, 2) == 540 - 20 - 80);
+   CHECK_MSG(BannerTopOffset(BannerPosition::Top, 200, 82, 1) == 0, "never above the window: clamped to its top");
+   CHECK(BannerTopOffset(BannerPosition::Top, 0, 82, 1) == 0);
 }
 
 }
@@ -738,6 +763,7 @@ int main()
    TestDescribeEarlier();
    TestPinMameHint();
    TestBanner();
-   TestBannerSitsAboveVpxNotices();
+   TestBannerSitsAtTheBottom();
+   TestBannerTopSitsAboveVpxNotices();
    return ScorbitTest::Summary("status_notice_test");
 }

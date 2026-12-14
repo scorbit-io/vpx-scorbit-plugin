@@ -100,6 +100,8 @@ to draw the alerts.
   - The banner has a connection of its own, ticked by the API thread, so it shows whether or not
     the light is on.
   - The icon is `xcb_fill_poly` and `xcb_poly_fill_arc`.
+  - The box is drawn at 65% through a 32-bit ARGB visual, as the light uses. With no such visual,
+    or with no compositor running, the box is opaque black.
 
 ## When the banner can't show
 
@@ -118,8 +120,9 @@ The banner can't show in these cases:
     path, and uses VPX's notice whenever the DirectX 9 build runs with value 2.
   - The BGFX builds have no exclusive mode.
 
-If the banner fails while it shows an alert, the rest of that alert's lifetime goes to VPX's notice,
-which is then taken down as the banner would have been (SB-7281). On Windows that is a redraw that
+If the banner fails while it shows an alert, the rest of the banner's lifetime goes to VPX's notice,
+which is then taken down as the banner would have been (SB-7281). That is what is left of the
+banner's 3 s, not VPX's 5 s. On Windows that is a redraw that
 fails, for example when the playfield resizes as GDI fails, and the next alert tries the banner
 again. On X11 it is the banner's connection closing, after which VPX's notice is used for the
 plugin's life. On macOS a laid-out panel can't fail.
@@ -133,7 +136,8 @@ VPX draws every plugin's notice at a quarter of the way down, in its fixed style
 or ini setting moves or restyles it, so the changes above apply to the banner only.
 
 Where the banner can show, no state goes to VPX's notice: problems go to the banner, and states
-that are fine are not shown. VPX's notice carries the plugin's alerts only where the banner can't
+that are fine are not shown. The one exception is a banner that fails mid-display: VPX's notice
+shows what is left of that alert's 3 s (see "When the banner can't show"). VPX's notice carries the plugin's alerts only where the banner can't
 show (the list above), or when `StatusBanner = 0`, and there it shows every state as before.
 
 Notices from other plugins, such as VPX's sample HelloWorld plugin, are theirs. A player who

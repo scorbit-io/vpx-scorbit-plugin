@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -43,19 +44,46 @@ inline BannerText BannerFor(const std::string& notice)
 }
 
 // The text's character height in device-independent units (macOS points, or pixels at 96 DPI):
-// 1.5 times VPX's own 13, chosen live (a 1/30-of-the-display size read as far too big).
-inline constexpr double BANNER_TEXT_HEIGHT = 20;
+// about VPX's own 13. 20 read as too loud during play (SB-7681).
+inline constexpr double BANNER_TEXT_HEIGHT = 14;
 
 inline constexpr double BANNER_MAX_WIDTH = 0.6;  // of the playfield window's width
-inline constexpr int BANNER_MAX_LINES = 3;       // a longer text is cut with an ellipsis
-inline constexpr double VPX_NOTICE_TOP = 0.25;   // VPX stacks its notices down from here, of the playfield window's height
-inline constexpr double BANNER_GAP = 10;         // DIPs between the banner's bottom and VPX's first notice
+inline constexpr int BANNER_MAX_LINES = 2;       // a longer text is cut with an ellipsis
 
-// The banner's top, down from the playfield window's top, in the units of the arguments. Its bottom
-// sits a gap above VPX's notices, so a taller banner grows upward and never covers one (SB-7337).
-inline double BannerTopOffset(double areaHeight, double bannerHeight, double gap)
+// The look (docs/status-banner.md, "Look"): a dark box the playfield shows through, light grey
+// text, yellow only for the problem icon.
+inline constexpr double BANNER_BOX_OPACITY = 0.65;
+inline constexpr uint32_t BANNER_TEXT_RGB = 0xE6E6E6;
+inline constexpr uint32_t BANNER_PROBLEM_RGB = 0xFFD400;
+inline constexpr uint32_t BANNER_ICON_RGB = 0xFFFFFF;  // the information and unknown discs
+
+// How long the banner stays up. VPX's notice keeps StatusNotifier::NOTICE_LIFETIME.
+inline constexpr std::chrono::milliseconds BANNER_LIFETIME { 3000 };
+
+// [Plugin.Scorbit] StatusBannerPosition.
+enum class BannerPosition
 {
-   return std::max(0.0, VPX_NOTICE_TOP * areaHeight - gap - bannerHeight);
+   Bottom = 0,  // the default
+   Top = 1,     // above VPX's notices, the place before SB-7681
+};
+
+inline BannerPosition BannerPositionFor(int setting)
+{
+   return setting == 1 ? BannerPosition::Top : BannerPosition::Bottom;
+}
+
+inline constexpr double VPX_NOTICE_TOP = 0.25;   // VPX stacks its notices down from here, of the playfield window's height
+inline constexpr double BANNER_GAP = 10;         // DIPs between a top banner's bottom and VPX's first notice
+inline constexpr double BANNER_BOTTOM_GAP = 24;  // DIPs between a bottom banner's bottom and the window's
+
+// The banner's top, down from the playfield window's top, in device pixels; scale is device pixels
+// per DIP. Its bottom edge is fixed, so a taller banner grows upward. At the top it ends a gap above
+// VPX's notices and never covers one (SB-7337). Never above the window's top.
+inline double BannerTopOffset(BannerPosition position, double areaHeight, double bannerHeight, double scale)
+{
+   const double bottom = position == BannerPosition::Top ? VPX_NOTICE_TOP * areaHeight - BANNER_GAP * scale
+                                                         : areaHeight - BANNER_BOTTOM_GAP * scale;
+   return std::max(0.0, bottom - bannerHeight);
 }
 
 // What is left of an alert shown at shownAt, in milliseconds rounded up, or 0 once it is over: how
