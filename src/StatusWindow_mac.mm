@@ -428,7 +428,7 @@ static void LayoutBanner(const BannerText& banner, BannerPosition position, cons
    NSFont* font = [NSFont boldSystemFontOfSize:height];
    const CGFloat pad = std::ceil(height / 2);
    const CGFloat icon = std::ceil(font.ascender - font.descender);
-   const CGFloat maxText = std::floor(BANNER_MAX_WIDTH * playfieldWidth) - 3 * pad - icon;
+   const CGFloat maxText = std::floor(BannerMaxWidth(turns, playfieldWidth)) - 3 * pad - icon;
 
    // The daemon's text is copied off the wire unvalidated, as for the caption.
    NSString* text = Heap(banner.text.c_str());

@@ -749,6 +749,11 @@ void TestBannerTurnsWithTheView()
    CHECK(w == 1080 && h == 1920);
    BannerPlayfieldSize(2, 1920, 1080, w, h);
    CHECK(w == 1920 && h == 1080);
+   CHECK(BannerMaxWidth(0, 1920) == BANNER_MAX_WIDTH * 1920);
+   CHECK(BannerMaxWidth(2, 1920) == BANNER_MAX_WIDTH * 1920);
+   CHECK_MSG(BannerMaxWidth(1, 1080) == BANNER_MAX_WIDTH_TURNED * 1080, "turned, the playfield's width is the short side");
+   CHECK(BannerMaxWidth(3, 1080) == BANNER_MAX_WIDTH_TURNED * 1080);
+   CHECK(BANNER_MAX_WIDTH_TURNED > BANNER_MAX_WIDTH && BANNER_MAX_WIDTH_TURNED < 1);
 
    // A 300 x 40 banner at the bottom of a 1920 x 1080 area, 1x.
    CHECK((PlaceBanner(BannerPosition::Bottom, 0, 1920, 1080, 300, 40, 1) == BannerRect { 810, 1016, 300, 40 }));

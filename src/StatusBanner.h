@@ -48,7 +48,8 @@ inline BannerText BannerFor(const std::string& notice)
 // about VPX's own 13. 20 read as too loud during play (SB-7681).
 inline constexpr double BANNER_TEXT_HEIGHT = 14;
 
-inline constexpr double BANNER_MAX_WIDTH = 0.6;  // of the playfield window's width
+inline constexpr double BANNER_MAX_WIDTH = 0.6;         // of the playfield's own width
+inline constexpr double BANNER_MAX_WIDTH_TURNED = 0.9;  // the same, with the playfield turned a quarter
 inline constexpr int BANNER_MAX_LINES = 2;       // a longer text is cut with an ellipsis
 
 // The look (docs/status-banner.md, "Look"): a dark box the playfield shows through, light grey
@@ -125,6 +126,13 @@ inline void BannerPlayfieldSize(int quarterTurns, double areaWidth, double areaH
    const bool sideways = quarterTurns % 2 != 0;
    width = sideways ? areaHeight : areaWidth;
    height = sideways ? areaWidth : areaHeight;
+}
+
+// The widest the banner may be, in the units of playfieldWidth. Turned a quarter, the playfield's
+// width is the window's short side, and 60% of it cut the PinMAME hint short (SB-7681).
+inline double BannerMaxWidth(int quarterTurns, double playfieldWidth)
+{
+   return (quarterTurns % 2 != 0 ? BANNER_MAX_WIDTH_TURNED : BANNER_MAX_WIDTH) * playfieldWidth;
 }
 
 // Where the banner goes, in device pixels from the area's top left with y down: laid out in the

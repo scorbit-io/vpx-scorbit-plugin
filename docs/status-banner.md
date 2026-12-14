@@ -57,8 +57,8 @@ to draw the alerts.
   - The text's character height is a fixed 14 DIPs, about VPX's own 13. It was 20 DIPs until
     SB-7681, which read as too loud during play. Before that, the first build sized it to 1/30 of
     the display's height; on a 1117-point Mac screen that gave 37 points, far too big.
-  - One line where it fits. At most 60% of the playfield window's width, word-wrapped, two lines
-    at most; a longer text is cut with an ellipsis.
+  - One line where it fits. At most 60% of the playfield's width, or 90% when the playfield is
+    turned a quarter, word-wrapped, two lines at most; a longer text is cut with an ellipsis.
   - Padding is half a line. The icon is one line high.
 - **Placement:** centred horizontally at the bottom of the playfield window, its bottom edge
   24 DIPs above the window's bottom. A taller banner grows upward. During play the eye is on the
@@ -72,7 +72,9 @@ to draw the alerts.
     along the playfield's own bottom and reads the right way up on the cabinet's monitor.
   - The turn follows VPX's `ViewSetup::GetRotation`: window mode turns a landscape window by 270°
     before adding the view's rotation, and a free angle in the other modes rounds to the nearest
-    quarter. The 60% width is of the playfield's own width.
+    quarter. The width limit is of the playfield's own width. Turned a quarter, that is the
+    window's short side, and 60% of it cut the PinMAME hint short on a Mac cabinet view, hence
+    90% there (SB-7681).
   - The plugin logs the view's mode and rotation when they change, so a rig's turn can be read
     from `vpinball.log`.
   - Until SB-7681 the banner sat just above the line a quarter of the way down, beside VPX's

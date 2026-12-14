@@ -1128,8 +1128,9 @@ public:
       const int nowTurns = wordPixels ? BannerQuarterTurns(view, area.w, area.h) : 0;
       double playfieldW = 0, playfieldH = 0;
       BannerPlayfieldSize(nowTurns, area.w, area.h, playfieldW, playfieldH);
-      if (!laidOut || static_cast<int>(playfieldW) != laidOutWidth)
-         Layout(static_cast<int>(playfieldW));
+      const int maxWidth = static_cast<int>(BannerMaxWidth(nowTurns, playfieldW));
+      if (!laidOut || maxWidth != laidOutWidth)
+         Layout(maxWidth);
       if (nowTurns != turns)
          dirty = true;
       turns = nowTurns;
@@ -1259,13 +1260,13 @@ private:
       return argb ? static_cast<uint32_t>(std::lround(BANNER_BOX_OPACITY * 255)) << 24 : Pixel(BANNER_BLACK);
    }
 
-   // Sizes from docs/status-banner.md, "Size": wrapped to 60% of the playfield's width, two lines
+   // Sizes from docs/status-banner.md, "Size": wrapped to maxWidth (BannerMaxWidth), two lines
    // at most, the last ending in "..." when the text is longer (Latin-1 has no ellipsis).
-   void Layout(int areaWidth)
+   void Layout(int maxWidth)
    {
       pad = (textPx + 1) / 2;
       icon = line;
-      const int maxText = std::max(1, static_cast<int>(BANNER_MAX_WIDTH * areaWidth) - 3 * pad - icon);
+      const int maxText = std::max(1, maxWidth - 3 * pad - icon);
       lines = Wrap(font, Latin1(text.text), maxText, BANNER_MAX_LINES);
       if (lines.size() > static_cast<size_t>(BANNER_MAX_LINES))
       {
@@ -1288,7 +1289,7 @@ private:
       const int inner = std::max(textHeight, icon);
       size = { 0, 0, pad + icon + pad + widest + pad, pad + inner + pad };
       laidOut = true;
-      laidOutWidth = areaWidth;
+      laidOutWidth = maxWidth;
       dirty = true;
    }
 

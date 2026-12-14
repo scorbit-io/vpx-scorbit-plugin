@@ -744,7 +744,7 @@ bool DrawBanner(const BannerText& banner, BannerPosition position, const BannerV
       const int line = std::max<int>(1, metrics.tmHeight);
       const int pad = (textPx + 1) / 2;
       const int icon = line;
-      const int maxText = std::max(1, static_cast<int>(BANNER_MAX_WIDTH * playfieldW) - 3 * pad - icon);
+      const int maxText = std::max(1, static_cast<int>(BannerMaxWidth(turns, playfieldW)) - 3 * pad - icon);
       const UINT format = DT_WORDBREAK | DT_NOPREFIX | DT_LEFT | DT_TOP;
       // At most BANNER_MAX_LINES lines, the last ending in an ellipsis when the text is longer.
       const std::wstring text = FitBannerText(screen, font, Widen(banner.text), format, maxText, BANNER_MAX_LINES * line);
