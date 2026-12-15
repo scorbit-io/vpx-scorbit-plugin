@@ -114,7 +114,10 @@ MSGPI_INT_VAL_SETTING(setStatusNotices, "StatusNotices", "Status notices",
    "Show status notices: 0 never (the status light only), 1 outside a game, plus one at the end of a game that had a warning, 2 always", true, 0, 2, 1);
 // The banner draws alerts readably over a lit playfield; 0 keeps VPX's own notice (docs/status-banner.md).
 MSGPI_INT_VAL_SETTING(setStatusBanner, "StatusBanner", "Status banner",
-   "Show status alerts as a banner: 1 yellow on black (default), 0 VPX's own notice", true, 0, 1, 1);
+   "Show status alerts as a banner: 1 a banner in the playfield (default), 0 VPX's own notice", true, 0, 1, 1);
+// Bottom: during play the eye is on the upper and middle playfield (docs/status-banner.md).
+MSGPI_INT_VAL_SETTING(setStatusBannerPosition, "StatusBannerPosition", "Status banner position",
+   "Where the status banner shows: 0 the bottom of the playfield (default), 1 the top, above VPX's notices", true, 0, 1, 0);
 MSGPI_INT_VAL_SETTING(setStatusOpacity, "StatusOpacity", "Status light opacity",
    "How strongly the status light draws, in percent", true, 10, 100, 100);
 
@@ -250,6 +253,7 @@ MSGPI_EXPORT void MSGPIAPI ScorbitPluginLoad(const uint32_t sessionId, const Msg
    msgApi->RegisterSetting(endpointId, &setStatusCorner);
    msgApi->RegisterSetting(endpointId, &setStatusNotices);
    msgApi->RegisterSetting(endpointId, &setStatusBanner);
+   msgApi->RegisterSetting(endpointId, &setStatusBannerPosition);
    msgApi->RegisterSetting(endpointId, &setStatusOpacity);
 
    dmdTap = new DmdTap(msgApi, endpointId);
@@ -286,7 +290,7 @@ MSGPI_EXPORT void MSGPIAPI ScorbitPluginLoad(const uint32_t sessionId, const Msg
 
    // The daemon listens and the plugin connects, so this starts whether or not
    // a daemon is running and retries once a second until one is.
-   vpxSession = new VpxSessionSource(msgApi, endpointId, vpxApi, *dmdTap, *dmdOverlay, &setShowStatus_Get, &setStatusNotices_Get, &setStatusBanner_Get);
+   vpxSession = new VpxSessionSource(msgApi, endpointId, vpxApi, *dmdTap, *dmdOverlay, &setShowStatus_Get, &setStatusNotices_Get, &setStatusBanner_Get, &setStatusBannerPosition_Get);
    // Before the table script runs, which is when its CreateObject is resolved.
    const bool scriptBinding = RegisterScriptBinding(msgApi, endpointId, vpxSession);
    {

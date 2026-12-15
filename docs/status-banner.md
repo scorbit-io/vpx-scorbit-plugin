@@ -57,15 +57,26 @@ to draw the alerts.
   - The text's character height is a fixed 14 DIPs, about VPX's own 13. It was 20 DIPs until
     SB-7681, which read as too loud during play. Before that, the first build sized it to 1/30 of
     the display's height; on a 1117-point Mac screen that gave 37 points, far too big.
-  - One line where it fits. At most 60% of the playfield window's width, word-wrapped, two lines
-    at most; a longer text is cut with an ellipsis.
+  - One line where it fits. At most 60% of the playfield's width, or 90% when the playfield is
+    turned a quarter, word-wrapped, two lines at most; a longer text is cut with an ellipsis.
   - Padding is half a line. The icon is one line high.
 - **Placement:** centred horizontally at the bottom of the playfield window, its bottom edge
   24 DIPs above the window's bottom. A taller banner grows upward. During play the eye is on the
   upper and middle playfield, and VPX's own notices sit at a quarter of the way down, so the
-  banner covers neither. On a cabinet the bottom of the window is the apron, below the flippers;
+  banner covers neither. On a cabinet the playfield's bottom is the apron, below the flippers;
   in a desktop view the flippers can sit lower, so the live check looks at both. It does not
   depend on `StatusCorner`.
+  - "Bottom" is the playfield's, not the window's. A cabinet view is usually turned a quarter,
+    so the window's bottom edge is one side of the playfield (found live, SB-7681). The banner
+    reads VPX's active view (`GetActiveViewSetup`) when an alert shows and turns with it: it sits
+    along the playfield's own bottom and reads the right way up on the cabinet's monitor.
+  - The turn follows VPX's `ViewSetup::GetRotation`: window mode turns a landscape window by 270°
+    before adding the view's rotation, and a free angle in the other modes rounds to the nearest
+    quarter. The width limit is of the playfield's own width. Turned a quarter, that is the
+    window's short side, and 60% of it cut the PinMAME hint short on a Mac cabinet view, hence
+    90% there (SB-7681).
+  - The plugin logs the view's mode and rotation when they change, so a rig's turn can be read
+    from `vpinball.log`.
   - Until SB-7681 the banner sat just above the line a quarter of the way down, beside VPX's
     notices (the SB-6869 call of 2026-11-23). That put it over the upper playfield, where the
     eye is during play.
@@ -86,10 +97,11 @@ to draw the alerts.
 ## Text on each platform
 
 - **macOS:** an `NSTextField` in a non-activating panel, as the caption uses, with a bold system
-  font. The icon is a `CAShapeLayer`.
+  font. The icon is a `CAShapeLayer`. A turned banner is the same box view, turned in the panel.
 - **Windows:** GDI text drawn into the layered window's bitmap, as the caption does (`DrawTextW`,
   ClearType off so each pixel's alpha stays exact). Segoe UI Semibold. The icon is a polygon or
-  ellipse drawn into the same bitmap.
+  ellipse drawn into the same bitmap. A turned banner's bitmap is drawn upright and turned
+  pixel by pixel.
 - **X11:** the caption uses a core font the server draws, preferring a scalable Helvetica and
   falling back to `fixed`.
   - `fixed` cannot be scaled to the banner's size. So the banner asks for a scalable font at its
@@ -100,6 +112,11 @@ to draw the alerts.
   - The banner has a connection of its own, ticked by the API thread, so it shows whether or not
     the light is on.
   - The icon is `xcb_fill_poly` and `xcb_poly_fill_arc`.
+  - Core fonts draw only upright. A turned banner is drawn upright into a pixmap, read back,
+    turned and put into the window. A server without 32-bit pixels at the window's depth gets
+    the banner upright at the window's bottom.
+  - The box is drawn at 65% through a 32-bit ARGB visual, as the light uses. With no such visual,
+    or with no compositor running, the box is opaque black.
 
 ## When the banner can't show
 
@@ -118,8 +135,9 @@ The banner can't show in these cases:
     path, and uses VPX's notice whenever the DirectX 9 build runs with value 2.
   - The BGFX builds have no exclusive mode.
 
-If the banner fails while it shows an alert, the rest of that alert's lifetime goes to VPX's notice,
-which is then taken down as the banner would have been (SB-7281). On Windows that is a redraw that
+If the banner fails while it shows an alert, the rest of the banner's lifetime goes to VPX's notice,
+which is then taken down as the banner would have been (SB-7281). That is what is left of the
+banner's 3 s, not VPX's 5 s. On Windows that is a redraw that
 fails, for example when the playfield resizes as GDI fails, and the next alert tries the banner
 again. On X11 it is the banner's connection closing, after which VPX's notice is used for the
 plugin's life. On macOS a laid-out panel can't fail.
@@ -133,7 +151,8 @@ VPX draws every plugin's notice at a quarter of the way down, in its fixed style
 or ini setting moves or restyles it, so the changes above apply to the banner only.
 
 Where the banner can show, no state goes to VPX's notice: problems go to the banner, and states
-that are fine are not shown. VPX's notice carries the plugin's alerts only where the banner can't
+that are fine are not shown. The one exception is a banner that fails mid-display: VPX's notice
+shows what is left of that alert's 3 s (see "When the banner can't show"). VPX's notice carries the plugin's alerts only where the banner can't
 show (the list above), or when `StatusBanner = 0`, and there it shows every state as before.
 
 Notices from other plugins, such as VPX's sample HelloWorld plugin, are theirs. A player who

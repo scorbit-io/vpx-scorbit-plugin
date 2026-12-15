@@ -75,7 +75,8 @@ All optional, under `[Plugin.Scorbit]` in `VPinballX.ini`:
 |---|---|---|
 | `ShowStatus` | 1 | Show Scorbit's status messages and the status light. 0 shows neither. |
 | `StatusNotices` | 1 | When status messages may cover the playfield: 0 never (the status light only); 1 outside a game, plus one at the end of a game that had a problem; 2 always. |
-| `StatusBanner` | 1 | Show problems as a large yellow-on-black banner in the playfield. 0 uses VPX's own small notice instead. VPX's notice is also used under Wayland, on an X server with no scalable font, and with VPX's DirectX 9 build in exclusive fullscreen. |
+| `StatusBanner` | 1 | Show problems as a banner in the playfield, a small dark box for 3 seconds. 0 uses VPX's own small notice instead. VPX's notice is also used under Wayland, on an X server with no scalable font, and with VPX's DirectX 9 build in exclusive fullscreen. |
+| `StatusBannerPosition` | 0 | Where the banner shows: 0 the bottom of the playfield, 1 the top, above VPX's own notices. |
 | `StatusCorner` | 0 | Show a small status light in a screen corner: 0 off, 1 top left, 2 top right, 3 bottom left, 4 bottom right. Not on Wayland. |
 | `StatusOpacity` | 100 | The status light's opacity, 10 to 100 percent. |
 | `OverlayTransitions` | 1 | Animate Scorbit's DMD messages in and out, as a Scorbit-equipped machine does. 0 shows them at once. |

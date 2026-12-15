@@ -24,13 +24,13 @@ bool UpdateStatusWindow(int corner, const LightView& view, double opacity, bool 
 inline bool UpdateStatusWindow(int, const LightView&, double, bool, const std::string&) { return false; }
 #endif
 
-// The status alert banner (docs/status-banner.md). API thread only. Shows the text for lifetime
-// seconds and returns true, or returns false where no banner can show, so the caller posts
+// The status alert banner (docs/status-banner.md). API thread only. Shows the text at position,
+// turned with the playfield's view, for lifetime seconds and returns true, or returns false where no banner can show, so the caller posts
 // VPX's notice instead. It is up only while VPX is the active application.
 #if defined(__APPLE__) || defined(_WIN32) || defined(SCORBIT_STATUS_X11)
 // Whether a banner can show here at all, so a state that is not news can be dropped instead.
 bool StatusBannerSupported();
-bool ShowStatusBanner(const BannerText& text, double lifetimeSeconds);
+bool ShowStatusBanner(const BannerText& text, BannerPosition position, const BannerView& view, double lifetimeSeconds);
 void HideStatusBanner();
 // Every tick: hides it once its lifetime is over, and while VPX is not active. release: at unload.
 // True when an alert still in its lifetime could no longer be shown: it is dropped, and the caller
@@ -38,7 +38,7 @@ void HideStatusBanner();
 bool TickStatusBanner(bool release);
 #else
 inline bool StatusBannerSupported() { return false; }
-inline bool ShowStatusBanner(const BannerText&, double) { return false; }
+inline bool ShowStatusBanner(const BannerText&, BannerPosition, const BannerView&, double) { return false; }
 inline void HideStatusBanner() { }
 inline bool TickStatusBanner(bool) { return false; }
 #endif

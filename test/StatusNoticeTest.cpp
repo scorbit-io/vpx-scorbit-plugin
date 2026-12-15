@@ -674,33 +674,124 @@ void TestBanner()
    CHECK((BannerFor("[!]") == BannerText { BannerIcon::Problem, "" }));
    CHECK_MSG((BannerFor("[!x] odd").icon == BannerIcon::Info), "only the three markers count");
 
-   CHECK(BANNER_TEXT_HEIGHT == 20);  // 1.5 times VPX's 13
+   CHECK(BANNER_TEXT_HEIGHT == 14);  // about VPX's 13
+   CHECK(BANNER_MAX_LINES == 2);
+   CHECK(BANNER_BOX_OPACITY == 0.65);
+   CHECK(BANNER_TEXT_RGB == 0xE6E6E6);
+   CHECK(BANNER_PROBLEM_RGB == 0xFFD400);
+   CHECK_MSG(BANNER_LIFETIME < StatusNotifier::NOTICE_LIFETIME, "the banner is up 3 s, VPX's notice keeps 5 s");
 
+   // What the banner lost mid-display hands VPX's notice: the rest of the banner's 3 s, not 5 s.
    const auto shown = std::chrono::steady_clock::now();
-   const std::chrono::milliseconds life = StatusNotifier::NOTICE_LIFETIME;
-   CHECK(BannerRemainingMs(shown, shown, life) == 5000);
-   CHECK(BannerRemainingMs(shown, shown + std::chrono::milliseconds(1200), life) == 3800);
-   CHECK_MSG(BannerRemainingMs(shown, shown + std::chrono::microseconds(4999001), life) == 1, "rounded up, never 0 while up");
+   const std::chrono::milliseconds life = BANNER_LIFETIME;
+   CHECK(BannerRemainingMs(shown, shown, life) == 3000);
+   CHECK(BannerRemainingMs(shown, shown + std::chrono::milliseconds(1200), life) == 1800);
+   CHECK_MSG(BannerRemainingMs(shown, shown + std::chrono::microseconds(2999001), life) == 1, "rounded up, never 0 while up");
    CHECK(BannerRemainingMs(shown, shown + life, life) == 0);
-   CHECK(BannerRemainingMs(shown, shown + std::chrono::seconds(9), life) == 0);
+   CHECK_MSG(BannerRemainingMs(shown, shown + std::chrono::seconds(4), life) == 0, "over before VPX's 5 s would be");
+
+   CHECK(BannerPositionFor(0) == BannerPosition::Bottom);
+   CHECK(BannerPositionFor(1) == BannerPosition::Top);
+   CHECK_MSG(BannerPositionFor(7) == BannerPosition::Bottom, "out of range is the default");
 }
 
-// VPX's notices stack down from a quarter of the playfield window: the banner ends a gap above that
-// line whatever its height, so it never covers one.
-void TestBannerSitsAboveVpxNotices()
+// Bottom (the default): the banner's bottom edge sits BANNER_BOTTOM_GAP above the window's, whatever
+// its height, so a taller banner grows upward.
+void TestBannerSitsAtTheBottom()
+{
+   CHECK(BANNER_BOTTOM_GAP == 24);
+   // 1080-high window, 1x.
+   for (const double h : { 21.0, 40.0 })  // one and two lines
+      CHECK_MSG(BannerTopOffset(BannerPosition::Bottom, 1080, h, 1) + h == 1080 - 24, "bottom 24 DIPs above the window's");
+   // 2160-high window at 2x: the gap scales.
+   CHECK(BannerTopOffset(BannerPosition::Bottom, 2160, 80, 2) == 2160 - 48 - 80);
+   CHECK_MSG(BannerTopOffset(BannerPosition::Bottom, 1080, 40, 1) > VPX_NOTICE_TOP * 1080, "below VPX's notices");
+   CHECK_MSG(BannerTopOffset(BannerPosition::Bottom, 50, 40, 1) == 0, "never above the window: clamped to its top");
+   CHECK(BannerTopOffset(BannerPosition::Bottom, 0, 40, 1) == 0);
+}
+
+// Top: VPX's notices stack down from a quarter of the playfield window; the banner ends a gap above
+// that line whatever its height, so it never covers one.
+void TestBannerTopSitsAboveVpxNotices()
 {
    CHECK(VPX_NOTICE_TOP == 0.25);
    // 1080-high window, 1x: line at 270, gap 10.
-   for (const double h : { 30.0, 56.0, 82.0 })  // one, two and three lines
+   for (const double h : { 21.0, 40.0 })
    {
-      const double top = BannerTopOffset(1080, h, BANNER_GAP);
+      const double top = BannerTopOffset(BannerPosition::Top, 1080, h, 1);
       CHECK_MSG(top + h == 260, "bottom a gap above the line");
       CHECK(top + h < VPX_NOTICE_TOP * 1080);
    }
    // 2160-high window at 2x: gap and banner scale, the line moves with the window.
-   CHECK(BannerTopOffset(2160, 164, BANNER_GAP * 2) == 540 - 20 - 164);
-   CHECK_MSG(BannerTopOffset(200, 82, BANNER_GAP) == 0, "never above the window: clamped to its top");
-   CHECK(BannerTopOffset(0, 82, BANNER_GAP) == 0);
+   CHECK(BannerTopOffset(BannerPosition::Top, 2160, 80, 2) == 540 - 20 - 80);
+   CHECK_MSG(BannerTopOffset(BannerPosition::Top, 200, 82, 1) == 0, "never above the window: clamped to its top");
+   CHECK(BannerTopOffset(BannerPosition::Top, 0, 82, 1) == 0);
+}
+
+// VPX turns the playfield in a cabinet view; the banner turns with it (SB-7681).
+void TestBannerTurnsWithTheView()
+{
+   // Camera and legacy modes: the rotation, to the nearest quarter, either sign.
+   CHECK(BannerQuarterTurns({ 1, 0.f }, 1920, 1080) == 0);
+   CHECK(BannerQuarterTurns({ 1, 90.f }, 1920, 1080) == 1);
+   CHECK(BannerQuarterTurns({ 0, 270.f }, 1920, 1080) == 3);
+   CHECK(BannerQuarterTurns({ 1, -90.f }, 1920, 1080) == 3);
+   CHECK(BannerQuarterTurns({ 1, 450.f }, 1920, 1080) == 1);
+   CHECK_MSG(BannerQuarterTurns({ 1, 271.5f }, 1920, 1080) == 3, "a free angle rounds to a quarter");
+   // Window mode, as ViewSetup::GetRotation: a landscape area turns 270 first.
+   CHECK(BannerQuarterTurns({ 2, 0.f }, 1080, 1920) == 0);
+   CHECK(BannerQuarterTurns({ 2, 0.f }, 1920, 1080) == 3);
+   CHECK(BannerQuarterTurns({ 2, 90.f }, 1920, 1080) == 0);
+   CHECK(BannerQuarterTurns({ 2, 180.f }, 1080, 1920) == 2);
+
+   double w = 0, h = 0;
+   BannerPlayfieldSize(1, 1920, 1080, w, h);
+   CHECK(w == 1080 && h == 1920);
+   BannerPlayfieldSize(2, 1920, 1080, w, h);
+   CHECK(w == 1920 && h == 1080);
+   CHECK(BannerMaxWidth(0, 1920) == BANNER_MAX_WIDTH * 1920);
+   CHECK(BannerMaxWidth(2, 1920) == BANNER_MAX_WIDTH * 1920);
+   CHECK_MSG(BannerMaxWidth(1, 1080) == BANNER_MAX_WIDTH_TURNED * 1080, "turned, the playfield's width is the short side");
+   CHECK(BannerMaxWidth(3, 1080) == BANNER_MAX_WIDTH_TURNED * 1080);
+   CHECK(BANNER_MAX_WIDTH_TURNED > BANNER_MAX_WIDTH && BANNER_MAX_WIDTH_TURNED < 1);
+
+   // A 300 x 40 banner at the bottom of a 1920 x 1080 area, 1x.
+   CHECK((PlaceBanner(BannerPosition::Bottom, 0, 1920, 1080, 300, 40, 1) == BannerRect { 810, 1016, 300, 40 }));
+   // Turned three quarters, the playfield's bottom is the area's right: 40 wide, 300 tall, 24 in
+   // from the right edge, centred down it.
+   CHECK((PlaceBanner(BannerPosition::Bottom, 3, 1920, 1080, 300, 40, 1) == BannerRect { 1920 - 24 - 40, 390, 40, 300 }));
+   // One quarter: its bottom is the area's left.
+   CHECK((PlaceBanner(BannerPosition::Bottom, 1, 1920, 1080, 300, 40, 1) == BannerRect { 24, 390, 40, 300 }));
+   // Half: its bottom is the area's top.
+   CHECK((PlaceBanner(BannerPosition::Bottom, 2, 1920, 1080, 300, 40, 1) == BannerRect { 810, 24, 300, 40 }));
+   // Top, turned three quarters: the quarter line runs down the area at 3/4 of its width.
+   CHECK((PlaceBanner(BannerPosition::Top, 3, 1920, 1080, 300, 40, 1) == BannerRect { 1920 * 0.25 - 10 - 40, 390, 40, 300 }));
+
+   // The bitmap turn: the upright image's top left corner lands where the playfield's top left is.
+   int u = -1, v = -1;
+   BannerSourcePixel(0, 300, 40, 5, 7, u, v);
+   CHECK(u == 5 && v == 7);
+   // A quarter clockwise: the upright top left lands at the turned image's top right.
+   BannerSourcePixel(1, 300, 40, 39, 0, u, v);
+   CHECK(u == 0 && v == 0);
+   // Three quarters: the upright top left lands at the turned image's bottom left.
+   BannerSourcePixel(3, 300, 40, 0, 299, u, v);
+   CHECK(u == 0 && v == 0);
+   BannerSourcePixel(2, 300, 40, 299, 39, u, v);
+   CHECK(u == 0 && v == 0);
+   // Every pixel of a turned image comes from inside the upright one.
+   bool inside = true;
+   for (int q = 0; q < 4; q++)
+   {
+      const int ow = q % 2 ? 40 : 300, oh = q % 2 ? 300 : 40;
+      for (int y = 0; y < oh; y++)
+         for (int x = 0; x < ow; x++)
+         {
+            BannerSourcePixel(q, 300, 40, x, y, u, v);
+            inside = inside && u >= 0 && v >= 0 && u < 300 && v < 40;
+         }
+   }
+   CHECK(inside);
 }
 
 }
@@ -738,6 +829,8 @@ int main()
    TestDescribeEarlier();
    TestPinMameHint();
    TestBanner();
-   TestBannerSitsAboveVpxNotices();
+   TestBannerSitsAtTheBottom();
+   TestBannerTopSitsAboveVpxNotices();
+   TestBannerTurnsWithTheView();
    return ScorbitTest::Summary("status_notice_test");
 }

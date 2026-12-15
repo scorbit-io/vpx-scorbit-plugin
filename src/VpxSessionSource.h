@@ -24,6 +24,7 @@
 #include "MemoryBridge.h"
 #include "ReadBack.h"
 #include "SocketWorker.h"
+#include "StatusBanner.h"
 #include "StatusNotice.h"
 
 #include "plugins/ControllerPlugin.h"
@@ -43,10 +44,11 @@ namespace Scorbit
 class VpxSessionSource final : public ISessionSource, public IOverlayTarget
 {
 public:
-   // showStatus, statusNotices and statusBanner read [Plugin.Scorbit] ShowStatus, StatusNotices and
-   // StatusBanner; they are read every frame, so a change applies at once.
+   // showStatus, statusNotices, statusBanner and statusBannerPosition read [Plugin.Scorbit] ShowStatus,
+   // StatusNotices, StatusBanner and StatusBannerPosition; they are read every frame, so a change
+   // applies at once (the position at the next alert).
    VpxSessionSource(const MsgPluginAPI* msgApi, uint32_t endpointId, VPXPluginAPI* vpxApi, DmdTap& tap, DmdOverlay& overlay,
-      int (*showStatus)(), int (*statusNotices)(), int (*statusBanner)());
+      int (*showStatus)(), int (*statusNotices)(), int (*statusBanner)(), int (*statusBannerPosition)());
    ~VpxSessionSource() override;
 
    VpxSessionSource(const VpxSessionSource&) = delete;
@@ -161,6 +163,9 @@ private:
    // Machine id declared, paths captured, and no ROM running.
    bool AuthoredReady() const;
 
+   // The playfield's view while a table plays, for turning the banner with it.
+   BannerView ActiveView();
+
    const MsgPluginAPI* const m_msgApi;
    const uint32_t m_endpointId;
    VPXPluginAPI* const m_vpxApi;
@@ -169,6 +174,7 @@ private:
    int (*const m_showStatus)();
    int (*const m_statusNotices)();
    int (*const m_statusBanner)();
+   int (*const m_statusBannerPosition)();
    const unsigned int m_gameStartMsgId;
    const unsigned int m_gameEndMsgId;
    const unsigned int m_prepareFrameMsgId;
@@ -209,11 +215,12 @@ private:
    StatusNotifier m_notifier; // API thread only, as is the handle
    PinMameHint m_pinmameHint; // API thread only
    unsigned int m_noticeHandle = 0;
-   std::chrono::steady_clock::time_point m_noticePostedAt { }; // VPX's notice, as the handle
+   std::chrono::steady_clock::time_point m_noticeUntil { }; // when VPX drops the notice the handle names
    bool m_bannerBlocked = false; // no window can cover VPX's display mode, read at table start
    bool m_bannerUnavailableLogged = false;
    std::string m_bannerAlert;                         // the text the banner shows, empty when none
    std::chrono::steady_clock::time_point m_bannerShownAt { };
+   BannerView m_loggedView { -1, 0.f };  // logged when it changes, to read a rig's rotation from the log
    StatusRecord m_scriptStatus;                    // API thread only
    std::unique_ptr<StatusRecord> m_statusPending;  // taken for the script, not yet shown to the notifier
 

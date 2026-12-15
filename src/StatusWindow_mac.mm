@@ -354,21 +354,25 @@ bool UpdateStatusWindow(int corner, const LightView& view, double opacity, bool 
 }
 
 // --- The status alert banner (docs/status-banner.md) ---------------------------------------
-// A third panel of the same kind, centred a quarter of the way down the playfield's screen,
-// shown only while an alert is up. Released, and its last transaction flushed, at unload.
+// A third panel of the same kind, centred at the bottom of the playfield window or above VPX's
+// notices (StatusBannerPosition), turned with the playfield, shown only while an alert is up.
+// Released, and its last transaction flushed, at unload.
 
 static NSPanel* bannerPanel = nil;
+static NSView* bannerBox = nil;  // the box, drawn upright and turned in the panel with the playfield
 static NSTextField* bannerField = nil;
 static CAShapeLayer* bannerShape = nil;
 static CATextLayer* bannerGlyph = nil;
 static BannerText bannerShown;
+static BannerPosition bannerPosition = BannerPosition::Bottom;
+static BannerView bannerView;
 static NSRect bannerArea = NSZeroRect;
 static bool bannerUp = false;
 static std::chrono::steady_clock::time_point bannerUntil { };
 
-static NSColor* BannerYellow()
+static NSColor* BannerColour(uint32_t rgb, CGFloat alpha = 1)
 {
-   return [NSColor colorWithSRGBRed:1 green:212 / 255.0 blue:0 alpha:1];
+   return [NSColor colorWithSRGBRed:(rgb >> 16 & 0xFF) / 255.0 green:(rgb >> 8 & 0xFF) / 255.0 blue:(rgb & 0xFF) / 255.0 alpha:alpha];
 }
 
 static void BuildBanner()
@@ -386,9 +390,11 @@ static void BuildBanner()
    bannerPanel.level = NSStatusWindowLevel;
    bannerPanel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary
       | NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
-   bannerPanel.contentView.wantsLayer = YES;
-   CALayer* root = bannerPanel.contentView.layer;
-   root.backgroundColor = [NSColor blackColor].CGColor;
+   bannerBox = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
+   bannerBox.wantsLayer = YES;
+   [bannerPanel.contentView addSubview:bannerBox];
+   CALayer* root = bannerBox.layer;
+   root.backgroundColor = BannerColour(0x000000, BANNER_BOX_OPACITY).CGColor;
    bannerShape = [CAShapeLayer layer];
    [root addSublayer:bannerShape];
    bannerGlyph = [CATextLayer layer];
@@ -396,11 +402,11 @@ static void BuildBanner()
    bannerGlyph.foregroundColor = [NSColor blackColor].CGColor;
    [root addSublayer:bannerGlyph];
    bannerField = [NSTextField labelWithString:Heap("")];
-   bannerField.textColor = BannerYellow();
+   bannerField.textColor = BannerColour(BANNER_TEXT_RGB);
    bannerField.lineBreakMode = NSLineBreakByWordWrapping;
    bannerField.maximumNumberOfLines = BANNER_MAX_LINES;
    bannerField.cell.truncatesLastVisibleLine = YES;
-   [bannerPanel.contentView addSubview:bannerField];
+   [bannerBox addSubview:bannerField];
 }
 
 // The playfield window's frame, where the banner sits: VPX's key window while it is active (see
@@ -411,14 +417,18 @@ static NSRect PlayfieldArea()
    return (key != nil && key != panel && key != bannerPanel && key.screen != nil) ? key.frame : [NSScreen mainScreen].frame;
 }
 
-// Sizes and places the banner for its text within this area, in points (docs/status-banner.md, "Size").
-static void LayoutBanner(const BannerText& banner, NSRect area, NSScreen* screen)
+// Sizes and places the banner for its text within this area, in points (docs/status-banner.md, "Size"),
+// turned with the playfield.
+static void LayoutBanner(const BannerText& banner, BannerPosition position, const BannerView& view, NSRect area, NSScreen* screen)
 {
+   const int turns = BannerQuarterTurns(view, NSWidth(area), NSHeight(area));
+   double playfieldWidth = 0, playfieldHeight = 0;
+   BannerPlayfieldSize(turns, NSWidth(area), NSHeight(area), playfieldWidth, playfieldHeight);
    const CGFloat height = BANNER_TEXT_HEIGHT;
    NSFont* font = [NSFont boldSystemFontOfSize:height];
    const CGFloat pad = std::ceil(height / 2);
    const CGFloat icon = std::ceil(font.ascender - font.descender);
-   const CGFloat maxText = std::floor(BANNER_MAX_WIDTH * NSWidth(area)) - 3 * pad - icon;
+   const CGFloat maxText = std::floor(BannerMaxWidth(turns, playfieldWidth)) - 3 * pad - icon;
 
    // The daemon's text is copied off the wire unvalidated, as for the caption.
    NSString* text = Heap(banner.text.c_str());
@@ -435,14 +445,18 @@ static void LayoutBanner(const BannerText& banner, NSRect area, NSScreen* screen
    const CGFloat inner = std::fmax(fit.height, icon);
    const CGFloat boxHeight = pad + inner + pad;
    bannerField.frame = NSMakeRect(pad + icon + pad, pad + (inner - fit.height) / 2, fit.width, fit.height);
-   [bannerPanel setContentSize:NSMakeSize(width, boxHeight)];
-   const CGFloat top = NSMaxY(area) - BannerTopOffset(NSHeight(area), boxHeight, BANNER_GAP);
-   [bannerPanel setFrameOrigin:NSMakePoint(std::round(NSMidX(area) - width / 2), std::round(top - boxHeight))];
+   // Placed y down from the area's top; AppKit counts y up. NSView turns anticlockwise.
+   const BannerRect at = PlaceBanner(position, turns, NSWidth(area), NSHeight(area), width, boxHeight, 1);
+   [bannerPanel setContentSize:NSMakeSize(at.w, at.h)];
+   [bannerPanel setFrameOrigin:NSMakePoint(std::round(NSMinX(area) + at.x), std::round(NSMaxY(area) - at.y - at.h))];
+   bannerBox.frameCenterRotation = 0;
+   bannerBox.frame = NSMakeRect((at.w - width) / 2, (at.h - boxHeight) / 2, width, boxHeight);
+   bannerBox.frameCenterRotation = -90.0 * turns;
 
    // The icon sits level with the first line: a yellow triangle for a problem, else a white disc.
    [CATransaction begin];
    [CATransaction setDisableActions:YES];
-   CALayer* root = bannerPanel.contentView.layer;
+   CALayer* root = bannerBox.layer;
    root.cornerRadius = pad / 2;
    const CGRect box = CGRectMake(pad, boxHeight - pad - icon, icon, icon);
    CGMutablePathRef path = CGPathCreateMutable();
@@ -458,7 +472,7 @@ static void LayoutBanner(const BannerText& banner, NSRect area, NSScreen* screen
       CGPathAddEllipseInRect(path, nullptr, box);
    bannerShape.path = path;
    CGPathRelease(path);
-   bannerShape.fillColor = problem ? BannerYellow().CGColor : [NSColor whiteColor].CGColor;
+   bannerShape.fillColor = BannerColour(problem ? BANNER_PROBLEM_RGB : BANNER_ICON_RGB).CGColor;
    const CGFloat glyphSize = std::round(icon * (problem ? 0.55 : 0.65));
    bannerGlyph.font = (__bridge CFTypeRef)[NSFont boldSystemFontOfSize:glyphSize];
    bannerGlyph.fontSize = glyphSize;
@@ -482,7 +496,7 @@ bool StatusBannerSupported()
    }
 }
 
-bool ShowStatusBanner(const BannerText& banner, double lifetimeSeconds)
+bool ShowStatusBanner(const BannerText& banner, BannerPosition position, const BannerView& view, double lifetimeSeconds)
 {
    @autoreleasepool
    {
@@ -492,10 +506,12 @@ bool ShowStatusBanner(const BannerText& banner, double lifetimeSeconds)
       if (bannerPanel == nil)
          return false;
       const NSRect area = PlayfieldArea();
-      if (!(banner == bannerShown) || !NSEqualRects(area, bannerArea))
+      if (!(banner == bannerShown) || position != bannerPosition || !(view == bannerView) || !NSEqualRects(area, bannerArea))
       {
-         LayoutBanner(banner, area, PlayfieldScreen());
+         LayoutBanner(banner, position, view, area, PlayfieldScreen());
          bannerShown = banner;
+         bannerPosition = position;
+         bannerView = view;
          bannerArea = area;
       }
       bannerUp = true;
@@ -526,6 +542,7 @@ bool TickStatusBanner(bool release)
          [bannerPanel orderOut:nil];
          [bannerPanel close];
          bannerPanel = nil;
+         bannerBox = nil;
          bannerField = nil;
          bannerShape = nil;
          bannerGlyph = nil;
@@ -550,7 +567,7 @@ bool TickStatusBanner(bool release)
          const NSRect area = PlayfieldArea();
          if (!NSEqualRects(area, bannerArea))
          {
-            LayoutBanner(bannerShown, area, PlayfieldScreen());
+            LayoutBanner(bannerShown, bannerPosition, bannerView, area, PlayfieldScreen());
             bannerArea = area;
          }
       }
