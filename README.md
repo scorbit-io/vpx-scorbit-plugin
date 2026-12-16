@@ -1,6 +1,6 @@
 # Scorbit plugin for Visual Pinball X
 
-A [Visual Pinball X](https://github.com/vpinball/vpinball) (VPX) plugin that connects a virtual
+A Visual Pinball X (VPX) plugin that connects a virtual
 pinball table to [Scorbit](https://scorbit.io), so your games, scores and players are recorded
 the way they are on a physical machine with Scorbit.
 
@@ -19,8 +19,8 @@ tables can report their games from their script ([Table authors](#table-authors)
   plugin system. On Windows, the revision is the last number of the executable's **File
   version** (Properties > Details): `10.8.1.6504` is revision 6504, and `10.9.0.7328` is 10.9
   beta 2. An older VPX must not load this plugin: VPX's plugin interface has no version check,
-  and a mismatched plugin corrupts memory as the table starts. VPX 10.9 beta 2 is on its
-  [release page](https://github.com/vpinball/vpinball/releases/tag/v10.9.0-7328-01908a0fb).
+  and a mismatched plugin corrupts memory as the table starts. VPX 10.9 beta 2 is release
+  `v10.9.0-7328-01908a0fb` on the Visual Pinball GitHub releases page.
 - **VPX's PinMAME plugin, switched on** for ROM tables: in VPX's **Settings > Plugins**, or
   `[Plugin.PinMAME] Enable = 1` in `VPinballX.ini`. Without it, Scorbit can't see the game.
 - **The Scorbit VPX Helper**, installed and paired with your Scorbit account. Without it, the
