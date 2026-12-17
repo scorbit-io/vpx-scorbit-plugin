@@ -96,13 +96,16 @@ jobs:
           name="vpx-scorbit-plugin-${{ steps.version.outputs.version }}-${{ matrix.platform }}.zip"
           ls -la build/stage/scorbit
           cd build/stage
+          # The Windows images' Git Bash has no zip or unzip (unzip went in 20261207): 7z both ways there.
           if [ "$RUNNER_OS" = Windows ]; then
             7z a -tzip "../../$name" scorbit > /dev/null
+            cd ../..
+            7z l "$name"
           else
             zip -qr "../../$name" scorbit
+            cd ../..
+            unzip -l "$name"
           fi
-          cd ../..
-          unzip -l "$name"
 
       - name: Upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
