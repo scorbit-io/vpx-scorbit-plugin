@@ -16,6 +16,7 @@
 // The dependency on Visual Pinball is therefore in VpxSessionSource, not here,
 // which is what lets the worker run against a scripted peer in the tests.
 
+#include "Diagnostics.h"
 #include "Latch.h"
 #include "MemoryBridge.h"
 #include "OverlaidFrame.h"
@@ -102,6 +103,9 @@ public:
    virtual void GetSession(SessionSnapshot& out) = 0;
    // Appends every batch committed since the last call to out, in commit order.
    virtual void TakeGames(std::deque<GamePost>& out) { }
+   // Protocol 1.4: where the API thread reports diagnostic events; null sends none and Hello
+   // does not advertise them. Must outlive the worker.
+   virtual DiagReporter* Diagnostics() { return nullptr; }
 };
 
 // Where Overlay requests go (slice 4). Every method is called on the worker thread and
@@ -228,6 +232,11 @@ private:
    // Protocol 1.3: the daemon negotiated a minor that may ask for the overlaid frame.
    bool OverlaidAllowed() const;
    void AnswerOverlaid(const Wire::FrameRequest& req, const FrameSnapshot& snapshot, Wire::FrameReply& out);
+   // Protocol 1.4: both sides offer diagnostic events at a minor that carries them.
+   bool DiagnosticsAllowed() const;
+   // Sends the diagnostic states this session has not been told and the queued status lines, or
+   // drops the lines when the daemon does not take them. False closes the session.
+   bool SendDiagnostics();
    // Sends the script's queued TopScoresRequests. False closes the session.
    bool SendTopScoresRequests();
    void PostScores(uint64_t epoch, uint32_t requestId, int result);
@@ -345,6 +354,7 @@ private:
    // batches dropped because nothing authored was declared.
    uint32_t m_gameLogged = 0;
    bool m_loggedNvRam = false;           // NvRam is logged once per session
+   std::map<uint16_t, std::string> m_diagSent;  // the diagnostic states this session was told
    Clock::time_point m_lastActivity { };
    std::string m_lastOnce;
    StatusRecord m_statusRecord;          // what was last posted to m_status

@@ -81,6 +81,9 @@ public:
       m_games.push_back({ epoch, batch });
    }
 
+   DiagReporter* Diagnostics() override { return reporter; }
+   DiagReporter* reporter = nullptr;  // set before the worker starts
+
 private:
    std::mutex m_mutex;
    std::deque<GamePost> m_games;
@@ -3219,6 +3222,148 @@ void RunOverlaidFrameSession(uint16_t minor, uint32_t daemonCaps)
    worker.Stop();
 }
 
+// Protocol 1.4: diagnostic events go out only when both sides offer them at minor 4, and the
+// daemon answers none of them.
+const Wire::DiagEvent DIAG_INI { Wire::DIAG_INI_OVERRIDE, 1797861600000ULL, "cabinet.ini" };
+const Wire::DiagEvent DIAG_LIGHT { Wire::DIAG_STATUS_WINDOW_MODE, 1797861600001ULL, "light corner 2" };
+
+void Report(DiagReporter& diag, const Wire::DiagEvent& e) { diag.Report(e.code, e.text, DiagReporter::Clock::now(), e.utcMs); }
+
+bool ReadDiag(ScorbitTest::TestPeer& peer, const Wire::DiagEvent& want)
+{
+   Wire::Message msg;
+   Wire::DiagEvent got;
+   const bool ok = peer.ReadOfType(Wire::TYPE_DIAG_EVENT, msg, WAIT_MS) && !msg.header.IsResponse() && Wire::Decode(msg.payload, got);
+   CHECK_MSG(ok && got == want, got.text + " for " + want.text);
+   return ok && got == want;
+}
+
+// A Ping is answered, and no DiagEvent arrived before its Pong.
+void CheckNoDiagBeforePong(ScorbitTest::TestPeer& peer, uint32_t seq, const char* why)
+{
+   Wire::Message msg;
+   CHECK(peer.Send(Wire::TYPE_PING, 0, seq, { }));
+   bool sawDiag = false, sawPong = false;
+   for (int i = 0; i < 16 && !sawPong && peer.Read(msg, WAIT_MS); i++)
+   {
+      if (msg.header.type == Wire::TYPE_PING && !msg.header.IsResponse())
+         peer.Send(Wire::TYPE_PONG, Wire::FLAG_RESPONSE, msg.header.seq, Wire::Encode(Wire::Pong { }));
+      sawDiag = sawDiag || msg.header.type == Wire::TYPE_DIAG_EVENT;
+      sawPong = msg.header.type == Wire::TYPE_PONG && msg.header.seq == seq;
+   }
+   CHECK(sawPong);
+   CHECK_MSG(!sawDiag, why);
+}
+
+bool OpenSession(ScorbitTest::TestPeer& peer, uint16_t minor, uint32_t daemonCaps, Wire::Hello& hello)
+{
+   Wire::Message msg;
+   return AckHello(peer, minor, daemonCaps, hello) && peer.ReadOfType(Wire::TYPE_DECLARE, msg, WAIT_MS)
+      && peer.Send(Wire::TYPE_DECLARE, Wire::FLAG_RESPONSE, msg.header.seq, { });
+}
+
+void RunDiagnosticsSession(uint16_t minor, uint32_t daemonCaps, bool pluginOffers)
+{
+   const std::string dir = MakeTempDir();
+   CHECK(!dir.empty());
+   if (dir.empty())
+      return;
+   ScorbitTest::TestPeer peer(dir);
+   CHECK(peer.Listening());
+   if (!peer.Listening())
+      return;
+
+   FakeSource source;
+   FrameSnapshot frame;
+   Fill(frame, 5, 1, 128, 32, 4);
+   source.Set(MakeDeclare("tom_13", 128, 32, 4, 1), frame);
+   DiagReporter diag;
+   if (pluginOffers)
+      source.reporter = &diag;
+   // Reported before any daemon is there, as the -Ini event is at load.
+   Report(diag, DIAG_INI);
+   Report(diag, DIAG_LIGHT);
+   SocketWorker worker(source, MakeConfig(peer), Quiet());
+   worker.Start();
+   CHECK(peer.Accept(WAIT_MS));
+
+   Wire::Hello hello;
+   CHECK(OpenSession(peer, minor, daemonCaps, hello));
+   CHECK_MSG(((hello.capabilities & Wire::CAP_DIAGNOSTICS) != 0) == pluginOffers, "caps " + std::to_string(hello.capabilities));
+   CHECK(hello.protoMinor == 4);
+
+   const bool allowed = pluginOffers && minor >= 4 && (daemonCaps & Wire::CAP_DIAGNOSTICS) != 0;
+   const Wire::DiagEvent shown { Wire::DIAG_STATUS_BANNER, 1797861600002ULL, "[!] Scorbit: no data" };
+   const Wire::DiagEvent off { Wire::DIAG_STATUS_WINDOW_MODE, 1797861600003ULL, "light off" };
+   if (allowed)
+   {
+      // The states, as requests after the Declare; then what is reported mid-session, at once.
+      CHECK(ReadDiag(peer, DIAG_INI) && ReadDiag(peer, DIAG_LIGHT));
+      Report(diag, shown);
+      CHECK(ReadDiag(peer, shown));
+      Report(diag, off);
+      CHECK(ReadDiag(peer, off));
+      // Unchanged, or a line already shown: nothing.
+      Report(diag, off);
+      Report(diag, shown);
+   }
+   else
+   {
+      Report(diag, shown);
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+   }
+   CheckNoDiagBeforePong(peer, 90, allowed ? "nothing new was reported" : "a daemon that did not offer diagnostics gets none");
+   CHECK(worker.Connected());
+   worker.Stop();
+}
+
+// The states reach every session that takes them: after an older daemon, and again after a restart.
+void TestDiagnosticStatesReachEachSession()
+{
+   const std::string dir = MakeTempDir();
+   CHECK(!dir.empty());
+   if (dir.empty())
+      return;
+   ScorbitTest::TestPeer peer(dir);
+   CHECK(peer.Listening());
+   if (!peer.Listening())
+      return;
+
+   FakeSource source;
+   FrameSnapshot frame;
+   Fill(frame, 5, 1, 128, 32, 4);
+   source.Set(MakeDeclare("tom_13", 128, 32, 4, 1), frame);
+   DiagReporter diag;
+   source.reporter = &diag;
+   Report(diag, DIAG_INI);
+   Report(diag, DIAG_LIGHT);
+   SocketWorker worker(source, MakeConfig(peer), Quiet());
+   worker.Start();
+
+   Wire::Hello hello;
+   CHECK(peer.Accept(WAIT_MS));
+   CHECK(OpenSession(peer, 3, Wire::CAP_IDENTIFY_FRAMES | Wire::CAP_DIAGNOSTICS, hello));
+   CheckNoDiagBeforePong(peer, 91, "a 1.3 daemon gets none");
+
+   peer.CloseClient();  // replaced by a 1.4 Helper
+   CHECK(peer.Accept(WAIT_MS));
+   CHECK(OpenSession(peer, 4, Wire::CAP_IDENTIFY_FRAMES | Wire::CAP_DIAGNOSTICS, hello));
+   CHECK(ReadDiag(peer, DIAG_INI) && ReadDiag(peer, DIAG_LIGHT));
+   CheckNoDiagBeforePong(peer, 92, "each state once per session");
+
+   peer.CloseClient();  // the Helper restarts
+   CHECK(peer.Accept(WAIT_MS));
+   CHECK(OpenSession(peer, 4, Wire::CAP_IDENTIFY_FRAMES | Wire::CAP_DIAGNOSTICS, hello));
+   CHECK(ReadDiag(peer, DIAG_INI) && ReadDiag(peer, DIAG_LIGHT));
+   worker.Stop();
+}
+
+constexpr uint32_t DIAG_DAEMON_CAPS = Wire::CAP_IDENTIFY_FRAMES | Wire::CAP_DIAGNOSTICS;
+void TestDiagnosticsWithA14Daemon() { RunDiagnosticsSession(4, DIAG_DAEMON_CAPS, true); }
+void TestDiagnosticsWithA13Daemon() { RunDiagnosticsSession(3, DIAG_DAEMON_CAPS, true); }
+void TestDiagnosticsWithA14DaemonWithoutTheBit() { RunDiagnosticsSession(4, Wire::CAP_IDENTIFY_FRAMES, true); }
+void TestDiagnosticsNotOffered() { RunDiagnosticsSession(4, DIAG_DAEMON_CAPS, false); }
+
 constexpr uint32_t OVERLAID_DAEMON_CAPS = Wire::CAP_IDENTIFY_FRAMES | Wire::CAP_OVERLAY | Wire::CAP_OVERLAID_FRAMES;
 void TestOverlaidFrameWithA12Daemon() { RunOverlaidFrameSession(2, OVERLAID_DAEMON_CAPS); }
 void TestOverlaidFrameWithA13DaemonWithoutTheBit() { RunOverlaidFrameSession(3, Wire::CAP_IDENTIFY_FRAMES | Wire::CAP_OVERLAY); }
@@ -3243,6 +3388,11 @@ int main()
    TestOverlaidFrameWithA12Daemon();
    TestOverlaidFrameWithA13DaemonWithoutTheBit();
    TestOverlaidFrameWithA13Daemon();
+   TestDiagnosticsWithA14Daemon();
+   TestDiagnosticsWithA13Daemon();
+   TestDiagnosticsWithA14DaemonWithoutTheBit();
+   TestDiagnosticsNotOffered();
+   TestDiagnosticStatesReachEachSession();
    TestStatusFollowsTheRomGame();
    TestRefusedHelloReason();
    TestAuthoredTableWithAuthoredDaemon();

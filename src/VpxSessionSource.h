@@ -18,6 +18,7 @@
 // latch the API thread drains once per rendered frame into a notification.
 
 #include "AuthoredTable.h"
+#include "Diagnostics.h"
 #include "DmdOverlay.h"
 #include "DmdTap.h"
 #include "GameQueue.h"
@@ -112,11 +113,15 @@ public:
       return id;
    }
 
+   // Any thread: a diagnostic event for the daemon (Wire::DiagCode), deduplicated by DiagReporter.
+   void ReportDiagnostic(uint16_t code, const std::string& text) { m_diag.Report(code, text); }
+
    // ISessionSource, worker thread.
    std::unique_ptr<DeclareSnapshot> TakeDeclare() override { return m_declares.Take(); }
    void GetFrame(FrameSnapshot& out) override;
    void GetSession(SessionSnapshot& out) override;
    void TakeGames(std::deque<GamePost>& out) override;
+   DiagReporter* Diagnostics() override { return &m_diag; }
 
    // IOverlayTarget, worker thread.
    bool OverlaySurface() override { return m_overlay.HasSurface(); }
@@ -152,6 +157,8 @@ private:
    // API thread, once per rendered frame: notifications are drawn inside rendered
    // frames and timed from their push, so one pushed while none render expires unseen.
    void PostStatusNotice();
+   // A [!] or [?] line just shown, as a diagnostic event; an all-well line is not reported.
+   void ReportShown(uint16_t code, const std::string& text);
    // One notice action, to the banner where it can show, else to VPX's notice.
    void Present(const NoticeAction& action, const char* takenDownWhy, std::chrono::steady_clock::time_point now);
    // Moves a newly posted status into what the script reads and what the notifier has yet to see.
@@ -226,6 +233,7 @@ private:
 
    ReadBackChannel m_readBackChannel;
    ReadBackState m_readBack; // API thread only
+   DiagReporter m_diag;
 
    std::mutex m_logMutex;
    std::deque<std::pair<int, std::string>> m_logQueue;
