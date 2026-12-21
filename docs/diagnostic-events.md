@@ -29,8 +29,8 @@ Text is cut to 200 bytes of UTF-8, and it carries file names only, never paths.
 
 ## On the wire
 
-`DiagEvent`, type 80, goes from the plugin to the Helper with no response: a `u16` code, a `u64`
+`DiagEvent`, type 96, goes from the plugin to the Helper with no response: a `u16` code, a `u64`
 UTC timestamp in milliseconds since the Unix epoch, and the text as a string. The plugin sends it
-only when the session negotiated minor 4 and both Hello and HelloAck set capability bit 15
+only when the session negotiated minor 4 and both Hello and HelloAck set capability bit 16
 (`diagnostics`). Older Helpers receive none. `src/WireProtocol.h` has the layout, and
 `test/WireCodecTest.cpp` has a pinned frame.

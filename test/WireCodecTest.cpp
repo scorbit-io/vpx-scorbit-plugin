@@ -1051,14 +1051,14 @@ void TestSliceSevenGoldenVectors()
 
 // A whole DiagEvent frame (protocol 1.4), pinned for the daemon's decoder to match: seq 7, code 4
 // (status line as the banner showed it), 2026-12-21T14:00:00Z, text "[!] Scorbit: no data".
-const std::string DIAG_EVENT_HEX = "28000000" "5000" "0000" "07000000" "0400" "00ebe698a2010000"
+const std::string DIAG_EVENT_HEX = "28000000" "6000" "0000" "07000000" "0400" "00ebe698a2010000"
    "1400" "5b215d2053636f726269743a206e6f2064617461";
 
 void TestDiagnosticEvents()
 {
    CHECK(Wire::PROTO_MINOR == 4);
-   CHECK(Wire::TYPE_DIAG_EVENT == 80);
-   CHECK(Wire::CAP_DIAGNOSTICS == 1u << 15);
+   CHECK(Wire::TYPE_DIAG_EVENT == 96);
+   CHECK(Wire::CAP_DIAGNOSTICS == 1u << 16);
    CHECK(std::string(Wire::TypeName(Wire::TYPE_DIAG_EVENT)) == "DiagEvent");
 
    const Wire::DiagEvent event { Wire::DIAG_STATUS_BANNER, 1797861600000ULL, "[!] Scorbit: no data" };

@@ -73,7 +73,8 @@ enum MsgType : uint16_t
    TYPE_CREDITS_STATUS = 71,
    TYPE_PRICING = 72,
    // 1.4, plugin to daemon only: a diagnostic event. Fire and forget: no response, not even an error.
-   TYPE_DIAG_EVENT = 80,
+   // 80 is another 1.4 message's, not implemented here.
+   TYPE_DIAG_EVENT = 96,
 };
 
 enum MsgFlags : uint16_t
@@ -127,8 +128,9 @@ enum Capability : uint32_t
    CAP_PRICING = 1u << 13,
    // 1.3. Hello: the plugin serves the overlaid frame. HelloAck: the daemon may ask for it.
    CAP_OVERLAID_FRAMES = 1u << 14,
-   // 1.4. Hello: the plugin sends DiagEvent. HelloAck: the daemon accepts it.
-   CAP_DIAGNOSTICS = 1u << 15,
+   // 1.4. Hello: the plugin sends DiagEvent. HelloAck: the daemon accepts it. Bit 15 is another
+   // 1.4 capability's, never set here.
+   CAP_DIAGNOSTICS = 1u << 16,
 };
 
 const char* TypeName(uint16_t type);
