@@ -36,6 +36,7 @@ const char* TypeName(uint16_t type)
    case TYPE_CREDITS_DROPPED: return "CreditsDropped";
    case TYPE_CREDITS_STATUS: return "CreditsStatus";
    case TYPE_PRICING: return "Pricing";
+   case TYPE_DIAG_EVENT: return "DiagEvent";
    default: return "unknown";
    }
 }
@@ -883,6 +884,36 @@ bool Decode(const std::vector<uint8_t>& payload, GameBatch& out)
       out.ops.push_back(std::move(op));
    }
    return r.Ok() && ValidGameBatch(out);
+}
+
+// --- Diagnostic events (protocol 1.4) --------------------------------------------
+
+std::string TruncateUtf8(const std::string& text, size_t maxBytes)
+{
+   if (text.size() <= maxBytes)
+      return text;
+   size_t cut = maxBytes;
+   // Back off continuation bytes (10xxxxxx) so the cut lands on a sequence's first byte.
+   while (cut > 0 && (static_cast<uint8_t>(text[cut]) & 0xC0) == 0x80)
+      cut--;
+   return text.substr(0, cut);
+}
+
+std::vector<uint8_t> Encode(const DiagEvent& v)
+{
+   if (v.text.size() > MAX_DIAG_TEXT_BYTES)
+      return { };
+   Writer w;
+   w.U16(v.code);
+   w.U64(v.utcMs);
+   w.Str(v.text);
+   return w.Ok() ? w.Take() : std::vector<uint8_t> { };
+}
+
+bool Decode(const std::vector<uint8_t>& payload, DiagEvent& out)
+{
+   Reader r(payload.data(), payload.size());
+   return r.U16(out.code) && r.U64(out.utcMs) && r.Str(out.text) && out.text.size() <= MAX_DIAG_TEXT_BYTES;
 }
 
 // --- Slice 6 read-backs -------------------------------------------------------

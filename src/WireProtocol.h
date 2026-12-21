@@ -2,7 +2,7 @@
 
 #pragma once
 
-// Wire protocol 1.2 between the Scorbit daemon and this plugin.
+// Wire protocol 1.4 between the Scorbit daemon and this plugin.
 //
 // The daemon listens on a user-scoped local socket and the plugin connects. On
 // the wire every integer is little-endian and a string is a u16 byte count
@@ -28,7 +28,7 @@ namespace Scorbit::Wire
 {
 
 inline constexpr uint16_t PROTO_MAJOR = 1;
-inline constexpr uint16_t PROTO_MINOR = 3;
+inline constexpr uint16_t PROTO_MINOR = 4;
 
 // Largest message accepted from the peer, counted from the first byte of the
 // length field. Sends are held one header below it so a peer that measures the
@@ -72,6 +72,8 @@ enum MsgType : uint16_t
    TYPE_CREDITS_DROPPED = 70,
    TYPE_CREDITS_STATUS = 71,
    TYPE_PRICING = 72,
+   // 1.4, plugin to daemon only: a diagnostic event. Fire and forget: no response, not even an error.
+   TYPE_DIAG_EVENT = 80,
 };
 
 enum MsgFlags : uint16_t
@@ -125,6 +127,8 @@ enum Capability : uint32_t
    CAP_PRICING = 1u << 13,
    // 1.3. Hello: the plugin serves the overlaid frame. HelloAck: the daemon may ask for it.
    CAP_OVERLAID_FRAMES = 1u << 14,
+   // 1.4. Hello: the plugin sends DiagEvent. HelloAck: the daemon accepts it.
+   CAP_DIAGNOSTICS = 1u << 15,
 };
 
 const char* TypeName(uint16_t type);
@@ -692,6 +696,32 @@ struct PlayerPicture
    bool operator==(const PlayerPicture&) const = default;
 };
 
+// --- Diagnostic events (protocol 1.4) ------------------------------------------
+
+inline constexpr size_t MAX_DIAG_TEXT_BYTES = 200;
+
+// What the plugin chose to show, and why, for the daemon's diagnostics summary.
+enum DiagCode : uint16_t
+{
+   DIAG_BANNER_UNAVAILABLE = 1,   // text: why
+   DIAG_INI_OVERRIDE = 2,         // text: the settings file's name, never its path
+   DIAG_STATUS_WINDOW_MODE = 3,   // text: "light corner 2", "light off" or "unavailable: <why>"
+   DIAG_STATUS_BANNER = 4,        // text: the [!] or [?] line, as the banner showed it
+   DIAG_STATUS_VPX_NOTICE = 5,    // text: the same, shown as VPX's notice
+};
+
+struct DiagEvent
+{
+   uint16_t code = 0;
+   uint64_t utcMs = 0;            // milliseconds since the Unix epoch, UTC
+   std::string text;              // at most MAX_DIAG_TEXT_BYTES; file names only, never paths
+
+   bool operator==(const DiagEvent&) const = default;
+};
+
+// The longest prefix of text within maxBytes that does not split a UTF-8 sequence.
+std::string TruncateUtf8(const std::string& text, size_t maxBytes);
+
 std::vector<uint8_t> Encode(const Hello& v);
 std::vector<uint8_t> Encode(const HelloAck& v);
 std::vector<uint8_t> Encode(const FrameRequest& v);
@@ -710,6 +740,8 @@ std::vector<uint8_t> Encode(const OverlayRequest& v);
 std::vector<uint8_t> Encode(const OverlayControl& v);
 std::vector<uint8_t> Encode(const Status& v);
 std::vector<uint8_t> Encode(const GameBatch& v);
+// Empty when the text is over MAX_DIAG_TEXT_BYTES: truncate with TruncateUtf8 first.
+std::vector<uint8_t> Encode(const DiagEvent& v);
 // These four refuse (empty) what their Decode refuses. When sensitive is given, it receives the
 // spans of the claim deeplinks or the path.
 std::vector<uint8_t> Encode(const TopScoresRequest& v);
@@ -748,6 +780,8 @@ bool Decode(const std::vector<uint8_t>& payload, Status& out, uint16_t peerMinor
 // False unless the count is 1 to MAX_GAME_OPS, every kind is known, and game_start is first
 // and game_end last when present.
 bool Decode(const std::vector<uint8_t>& payload, GameBatch& out);
+// False when the text is over MAX_DIAG_TEXT_BYTES. An unknown code decodes: the daemon records it.
+bool Decode(const std::vector<uint8_t>& payload, DiagEvent& out);
 // False for an enum out of range, a limit of 0 or over MAX_TOP_SCORES, an over-long string, more
 // entries than MAX_TOP_SCORES or any with a result other than ok, or slots not 1 to 9 ascending.
 bool Decode(const std::vector<uint8_t>& payload, TopScoresRequest& out);
