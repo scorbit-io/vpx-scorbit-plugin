@@ -91,6 +91,8 @@ void VpxSessionSource::OnGameStart(const unsigned int, void* userData, void*)
       const char* blocked = vpx.prefPath != nullptr ? StatusBannerBlocked(vpx.prefPath) : nullptr;
       if (blocked != nullptr && !self->m_bannerBlocked)
          LOGI("Status banner unavailable, VPX's notices instead: "s + blocked);
+      if (blocked != nullptr)
+         self->m_diag.Report(Wire::DIAG_BANNER_UNAVAILABLE, blocked);
       self->m_bannerBlocked = blocked != nullptr;
    }
 
@@ -267,6 +269,7 @@ void VpxSessionSource::Present(const NoticeAction& action, const char* takenDown
    if (banner && ShowStatusBanner(text, position, ActiveView(), std::chrono::duration<double>(BANNER_LIFETIME).count()))
    {
       LOGI("Status notice (banner): "s + action.text);
+      ReportShown(Wire::DIAG_STATUS_BANNER, action.text);
       m_bannerAlert = action.text;
       m_bannerShownAt = now;
       if (noticeUp)
@@ -281,9 +284,16 @@ void VpxSessionSource::Present(const NoticeAction& action, const char* takenDown
       m_bannerUnavailableLogged = true;
    }
    LOGI("Status notice: "s + action.text);
+   ReportShown(Wire::DIAG_STATUS_VPX_NOTICE, action.text);
    // Updates ours in place while VPX still shows it, else posts a new one (vpinball #4228).
    m_noticeHandle = m_vpxApi->UpdateNotification(m_noticeHandle, action.text.c_str(), NOTICE_MS);
    m_noticeUntil = now + StatusNotifier::NOTICE_LIFETIME;
+}
+
+void VpxSessionSource::ReportShown(uint16_t code, const std::string& text)
+{
+   if (BannerFor(text).icon != BannerIcon::Info)
+      m_diag.Report(code, text);
 }
 
 BannerView VpxSessionSource::ActiveView()
@@ -312,6 +322,7 @@ void VpxSessionSource::BannerLost(std::chrono::steady_clock::time_point now)
    if (text.empty() || left == 0 || m_vpxApi == nullptr)
       return;
    LOGI("Status banner lost mid-display, VPX's notice instead: "s + text);
+   ReportShown(Wire::DIAG_STATUS_VPX_NOTICE, text);
    m_noticeHandle = m_vpxApi->UpdateNotification(m_noticeHandle, text.c_str(), left);
    // VPX drops it when the banner would have gone, so it is never taken down after that.
    m_noticeUntil = now + std::chrono::milliseconds(left);

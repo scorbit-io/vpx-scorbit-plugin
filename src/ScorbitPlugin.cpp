@@ -5,6 +5,7 @@
 #include "DmdTap.h"
 #include "DmdOverlay.h"
 #include "PluginFolder.h"
+#include "ProcessArgs.h"
 #include "QuitHook.h"
 #include "ScriptBinding.h"
 #include "SocketWorker.h"
@@ -130,6 +131,7 @@ static void FilterControllers(std::vector<ControllerDef>& items)
 static LightView statusLight;
 static uint32_t statusClaims = 0;
 static bool statusUnavailableLogged = false;
+static std::string statusLightFailed;  // why the light could not show in this game, for code 3
 
 // API thread. The status light shows while any table plays, PinMAME or not, and follows its
 // settings mid-game; called every tick, so a change applies within one.
@@ -139,6 +141,9 @@ static void ApplyStatusWindow()
    const bool bannerLost = TickStatusBanner(false);
    if (vpxSession == nullptr)
       return;
+   // Every tick, as the tick itself can find the banner gone with no notice due; reported once.
+   if (const char* why = StatusBannerUnavailable())
+      vpxSession->ReportDiagnostic(Wire::DIAG_BANNER_UNAVAILABLE, why);
    if (bannerLost)
       vpxSession->BannerLost(now);
    // Followed while hidden too, so the light never comes back showing a stale state.
@@ -155,6 +160,18 @@ static void ApplyStatusWindow()
    {
       LOGI("Status light unavailable, notifications only: "s + why);
       statusUnavailableLogged = true;
+   }
+   // While a table plays, so the chooser's hidden light is not a change. A failure holds for the
+   // game: the light is released whenever the daemon hides it, which clears the platform's reason.
+   if (!vpxSession->PlayerRunning())
+      statusLightFailed.clear();
+   else
+   {
+      if (const char* why = corner != 0 ? StatusWindowUnavailable() : nullptr)
+         statusLightFailed = why;
+      vpxSession->ReportDiagnostic(Wire::DIAG_STATUS_WINDOW_MODE, corner == 0 ? "light off"s
+            : !statusLightFailed.empty()     ? "unavailable: "s + statusLightFailed
+                                             : "light corner "s + std::to_string(corner));
    }
 }
 
@@ -291,6 +308,12 @@ MSGPI_EXPORT void MSGPIAPI ScorbitPluginLoad(const uint32_t sessionId, const Msg
    // The daemon listens and the plugin connects, so this starts whether or not
    // a daemon is running and retries once a second until one is.
    vpxSession = new VpxSessionSource(msgApi, endpointId, vpxApi, *dmdTap, *dmdOverlay, &setShowStatus_Get, &setStatusNotices_Get, &setStatusBanner_Get, &setStatusBannerPosition_Get);
+   // VPX loaded another settings file than its own: support should look there, not in VPinballX.ini.
+   if (const std::string ini = IniOverrideFileName(ProcessArguments()); !ini.empty())
+   {
+      LOGI("VPX settings file from -Ini: "s + ini);
+      vpxSession->ReportDiagnostic(Wire::DIAG_INI_OVERRIDE, ini);
+   }
    // Before the table script runs, which is when its CreateObject is resolved.
    const bool scriptBinding = RegisterScriptBinding(msgApi, endpointId, vpxSession);
    {

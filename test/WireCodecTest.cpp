@@ -86,7 +86,7 @@ void TestHello()
       tokenHex += "30313233343536373839616263646566";
    const std::string expected =
       "0100"              // proto_major
-      "0300"              // proto_minor, 1.3
+      "0400"              // proto_minor, 1.4
       "0500" "302e312e30" // plugin_version "0.1.0"
       "0400" "35353839"   // vpx_revision "5589"
       "0300" "616263"     // plugin_api_commit "abc"
@@ -1009,7 +1009,7 @@ Wire::FrameReply Reply13(uint32_t seq, uint8_t state, bool plainPixels, bool ove
 
 void TestSliceSevenGoldenVectors()
 {
-   CHECK(Wire::PROTO_MINOR == 3);
+   CHECK(Wire::PROTO_MINOR >= 3);
    CHECK(Wire::CAP_OVERLAID_FRAMES == 1u << 14);
    Wire::Message msg;
 
@@ -1049,6 +1049,43 @@ void TestSliceSevenGoldenVectors()
    CHECK_MSG(Wire::Encode(wrongSize).empty(), "an overlaid run that disagrees with the geometry is not encoded");
 }
 
+// A whole DiagEvent frame (protocol 1.4), pinned for the daemon's decoder to match: seq 7, code 4
+// (status line as the banner showed it), 2026-12-21T14:00:00Z, text "[!] Scorbit: no data".
+const std::string DIAG_EVENT_HEX = "28000000" "6000" "0000" "07000000" "0400" "00ebe698a2010000"
+   "1400" "5b215d2053636f726269743a206e6f2064617461";
+
+void TestDiagnosticEvents()
+{
+   CHECK(Wire::PROTO_MINOR == 4);
+   CHECK(Wire::TYPE_DIAG_EVENT == 96);
+   CHECK(Wire::CAP_DIAGNOSTICS == 1u << 16);
+   CHECK(std::string(Wire::TypeName(Wire::TYPE_DIAG_EVENT)) == "DiagEvent");
+
+   const Wire::DiagEvent event { Wire::DIAG_STATUS_BANNER, 1797861600000ULL, "[!] Scorbit: no data" };
+   CHECK_MSG(Frame(Wire::TYPE_DIAG_EVENT, 0, 7, Wire::Encode(event)) == DIAG_EVENT_HEX, Frame(Wire::TYPE_DIAG_EVENT, 0, 7, Wire::Encode(event)));
+   Wire::Message msg;
+   Wire::DiagEvent back;
+   CHECK(DecodeFrame(DIAG_EVENT_HEX, Wire::TYPE_DIAG_EVENT, 7, msg) && Wire::Decode(msg.payload, back) && back == event);
+
+   // The text bound is the contract's 200 bytes, on both sides.
+   const Wire::DiagEvent longest { Wire::DIAG_BANNER_UNAVAILABLE, 1, std::string(Wire::MAX_DIAG_TEXT_BYTES, 'a') };
+   CHECK(Wire::Encode(longest).size() == 2 + 8 + 2 + Wire::MAX_DIAG_TEXT_BYTES);
+   CHECK_MSG(Wire::Encode(Wire::DiagEvent { 1, 1, std::string(Wire::MAX_DIAG_TEXT_BYTES + 1, 'a') }).empty(), "201 bytes not encoded");
+   CHECK_MSG(!Wire::Decode(ScorbitTest::Unhex("0100" "0100000000000000" "c900" + Repeat("61", 201)), back), "201 bytes not decoded");
+   // An unknown code decodes: the daemon records it as a plugin event.
+   CHECK(Wire::Decode(ScorbitTest::Unhex("6300" "0100000000000000" "0000"), back) && back.code == 99 && back.text.empty());
+   CHECK_MSG(!Wire::Decode(ScorbitTest::Unhex("0100" "01000000000000"), back), "short timestamp");
+   CHECK_MSG(!Wire::Decode(ScorbitTest::Unhex("0100" "0100000000000000" "0200" "61"), back), "short text");
+
+   // Truncation never splits a UTF-8 sequence.
+   CHECK(Wire::TruncateUtf8("abc", 3) == "abc");
+   CHECK(Wire::TruncateUtf8("abcd", 3) == "abc");
+   CHECK(Wire::TruncateUtf8("ab\xc3\xa9", 3) == "ab");          // e-acute is two bytes
+   CHECK(Wire::TruncateUtf8("a\xe2\x82\xac" "b", 3) == "a");    // the euro sign is three
+   CHECK(Wire::TruncateUtf8("a\xe2\x82\xac" "b", 4) == "a\xe2\x82\xac");
+   CHECK(Wire::TruncateUtf8("\xf0\x9f\x8e\xb1", 3).empty());
+}
+
 int main()
 {
    TestFraming();
@@ -1072,5 +1109,6 @@ int main()
    TestSliceSixGoldenVectors();
    TestSliceSevenGoldenVectors();
    TestSliceSixRejections();
+   TestDiagnosticEvents();
    return ScorbitTest::Summary("wire_codec_test");
 }

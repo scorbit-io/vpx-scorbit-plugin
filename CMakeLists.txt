@@ -71,6 +71,7 @@ add_library(scorbit-transport STATIC
    src/StatusLight.cpp
    src/StatusLightRaster.h
    src/StatusLightRaster.cpp
+   src/Diagnostics.h
    src/SocketWorker.h
    src/SocketWorker.cpp
    src/WireDump.h
@@ -107,6 +108,8 @@ add_library(plugin-scorbit MODULE
    src/ScriptBinding.cpp
    src/PluginFolder.h
    src/PluginFolder.cpp
+   src/ProcessArgs.h
+   src/ProcessArgs.cpp
    src/ScorbitPluginAPI.h
    src/QuitHook.h
    src/StatusWindow.h
@@ -118,6 +121,8 @@ if(APPLE)
    target_link_libraries(plugin-scorbit PRIVATE "-framework AppKit" "-framework QuartzCore")
 elseif(WIN32)
    target_sources(plugin-scorbit PRIVATE src/StatusWindow_win.cpp)
+   # CommandLineToArgvW, for VPX's -Ini (ProcessArgs.cpp).
+   target_link_libraries(plugin-scorbit PRIVATE shell32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
    # The X11 status light. xcb's headers are needed to build it; its libraries are loaded at run
    # time, so the plugin needs no X to load and links nothing new.

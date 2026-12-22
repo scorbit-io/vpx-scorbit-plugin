@@ -1016,6 +1016,7 @@ bool SocketWorker::Handshake()
    m_connected = true;
    m_lastOnce.clear();
    m_loggedNvRam = false;
+   m_diagSent.clear();
    m_peerMinor = ack.protoMinor;
    m_peerCapabilities = ack.capabilities;
    m_loggedNoAuthored = false;
@@ -1074,7 +1075,8 @@ bool SocketWorker::Handshake()
       + (AuthoredAllowed() ? ", authored tables" : "")
       + (ReadBackAllowed(Wire::CAP_LEADERBOARDS) ? ", leaderboards" : "")
       + (ReadBackAllowed(Wire::CAP_PLAYERS) ? ", players" : "")
-      + (ReadBackAllowed(Wire::CAP_PLAYER_PICTURES) ? ", pictures" : "") + ')');
+      + (ReadBackAllowed(Wire::CAP_PLAYER_PICTURES) ? ", pictures" : "")
+      + (DiagnosticsAllowed() ? ", diagnostics" : "") + ')');
    return true;
 }
 
@@ -1150,7 +1152,38 @@ uint32_t SocketWorker::OwnCapabilities() const
       | (m_overlay != nullptr ? Wire::CAP_OVERLAY : 0u)
       | (m_config.authoredTables ? Wire::CAP_AUTHORED_TABLES : 0u)
       | (readBacks ? Wire::CAP_LEADERBOARDS | Wire::CAP_PLAYERS | Wire::CAP_PLAYER_PICTURES : 0u)
-      | (m_overlay != nullptr && m_overlay->OverlayRecord() != nullptr ? Wire::CAP_OVERLAID_FRAMES : 0u);
+      | (m_overlay != nullptr && m_overlay->OverlayRecord() != nullptr ? Wire::CAP_OVERLAID_FRAMES : 0u)
+      | (m_source.Diagnostics() != nullptr ? Wire::CAP_DIAGNOSTICS : 0u);
+}
+
+bool SocketWorker::DiagnosticsAllowed() const
+{
+   return m_peerMinor >= 4 && (OwnCapabilities() & Wire::CAP_DIAGNOSTICS) != 0
+      && (m_peerCapabilities & Wire::CAP_DIAGNOSTICS) != 0;
+}
+
+bool SocketWorker::SendDiagnostics()
+{
+   DiagReporter* const reporter = m_source.Diagnostics();
+   if (reporter == nullptr)
+      return true;
+   // A daemon that did not offer them would answer unsupported_type: lines are dropped instead,
+   // and the states wait for a session that takes them.
+   if (!DiagnosticsAllowed())
+   {
+      reporter->DropLines();
+      return true;
+   }
+   std::deque<Wire::DiagEvent> events;
+   reporter->Collect(m_diagSent, events);
+   for (const Wire::DiagEvent& e : events)
+   {
+      const std::vector<uint8_t> payload = Wire::Encode(e);
+      // Fire and forget: the daemon sends no response.
+      if (!payload.empty() && !SendWireMessage(Wire::TYPE_DIAG_EVENT, 0, ++m_seq, payload))
+         return false;
+   }
+   return true;
 }
 
 bool SocketWorker::OverlaidAllowed() const
@@ -1389,7 +1422,7 @@ void SocketWorker::Serve()
    {
       if (m_readBack != nullptr)
          m_readBack->SetLeaderboards(TableIdentified() && ReadBackAllowed(Wire::CAP_LEADERBOARDS));
-      if (!MaybeDeclare() || !SendGames() || !SendTopScoresRequests())
+      if (!MaybeDeclare() || !SendGames() || !SendTopScoresRequests() || !SendDiagnostics())
       {
          alive = !m_running;
          break;

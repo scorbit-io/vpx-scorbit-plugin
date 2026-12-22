@@ -56,6 +56,12 @@ target_link_libraries(override_chain_test PRIVATE scorbit-transport)
 target_compile_options(override_chain_test PRIVATE ${SCORBIT_WARNINGS})
 add_test(NAME override_chain COMMAND override_chain_test)
 
+# Pure: which diagnostic events are queued, and VPX's -Ini file name (protocol 1.4).
+add_executable(diagnostics_test DiagnosticsTest.cpp Check.h)
+target_link_libraries(diagnostics_test PRIVATE scorbit-transport)
+target_compile_options(diagnostics_test PRIVATE ${SCORBIT_WARNINGS})
+add_test(NAME diagnostics COMMAND diagnostics_test)
+
 # Threads but no sockets: the seqlock, the latch and the overlay cache.
 add_executable(handoffs_test HandoffsTest.cpp Check.h)
 target_link_libraries(handoffs_test PRIVATE scorbit-transport)
