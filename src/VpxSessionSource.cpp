@@ -282,7 +282,6 @@ void VpxSessionSource::Present(const NoticeAction& action, const char* takenDown
    {
       LOGI("Status banner unavailable, VPX's notices instead: "s + why);
       m_bannerUnavailableLogged = true;
-      m_diag.Report(Wire::DIAG_BANNER_UNAVAILABLE, why);
    }
    LOGI("Status notice: "s + action.text);
    ReportShown(Wire::DIAG_STATUS_VPX_NOTICE, action.text);

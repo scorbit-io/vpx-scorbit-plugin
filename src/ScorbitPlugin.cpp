@@ -141,6 +141,9 @@ static void ApplyStatusWindow()
    const bool bannerLost = TickStatusBanner(false);
    if (vpxSession == nullptr)
       return;
+   // Every tick, as the tick itself can find the banner gone with no notice due; reported once.
+   if (const char* why = StatusBannerUnavailable())
+      vpxSession->ReportDiagnostic(Wire::DIAG_BANNER_UNAVAILABLE, why);
    if (bannerLost)
       vpxSession->BannerLost(now);
    // Followed while hidden too, so the light never comes back showing a stale state.
