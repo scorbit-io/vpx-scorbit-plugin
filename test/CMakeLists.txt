@@ -19,6 +19,11 @@ target_link_libraries(overlay_placement_test PRIVATE scorbit-transport)
 target_compile_options(overlay_placement_test PRIVATE ${SCORBIT_WARNINGS})
 add_test(NAME overlay_placement COMMAND overlay_placement_test)
 
+add_executable(dot_format_test DotFormatTest.cpp Check.h)
+target_link_libraries(dot_format_test PRIVATE scorbit-transport)
+target_compile_options(dot_format_test PRIVATE ${SCORBIT_WARNINGS})
+add_test(NAME dot_format COMMAND dot_format_test)
+
 # Pure as well: the overlay's firmware rules and shade table, and the status notifier.
 add_executable(overlay_state_test OverlayStateTest.cpp Check.h)
 target_link_libraries(overlay_state_test PRIVATE scorbit-transport)

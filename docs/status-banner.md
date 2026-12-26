@@ -75,6 +75,10 @@ to draw the alerts.
     quarter. The width limit is of the playfield's own width. Turned a quarter, that is the
     window's short side, and 60% of it cut the PinMAME hint short on a Mac cabinet view, hence
     90% there (SB-7681).
+  - From VPX 10.9 RC1, `GetActiveViewSetup` reports the rotation VPX applied, window mode's turn
+    included, so the banner uses it as it is (SB-8087). VPX gives plugins no version: the plugin
+    goes by the `GetDisplayFormats` query, which VPX answers from RC3. RC1 and RC2 apply the
+    rotation but don't answer, so a window-mode banner is upside down on those two.
   - The plugin logs the view's mode and rotation when they change, so a rig's turn can be read
     from `vpinball.log`.
   - Until SB-7681 the banner sat just above the line a quarter of the way down, beside VPX's
