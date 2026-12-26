@@ -2,6 +2,7 @@
 
 #include "common.h"
 #include "DmdOverlay.h"
+#include "DotFormat.h"
 #include "OverlayPlacement.h"
 #include "OverrideChain.h"
 #include "ScorbitPluginAPI.h"
@@ -9,7 +10,6 @@
 #include "pinmame/PinMAMEPlugin.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -18,6 +18,9 @@ using namespace PinballPlugin::Controller;
 
 namespace Scorbit
 {
+
+static_assert(DotFormat::LUM32F == CTLPI_DISPLAY_FORMAT_LUM32F && DotFormat::SRGB888 == CTLPI_DISPLAY_FORMAT_SRGB888
+   && DotFormat::SRGB565 == CTLPI_DISPLAY_FORMAT_SRGB565);
 
 static constexpr auto DROP_POLL = std::chrono::milliseconds(100);
 static constexpr double DEFER_DELAY = 0.001; // seconds; any positive delay queues the call
@@ -114,39 +117,10 @@ std::string Sha256Hex(const uint8_t* p, size_t n)
    return s.hex();
 }
 
-// Formats an override can composite into, and their size per dot.
-size_t BytesPerPixel(unsigned int format)
-{
-   switch (format)
-   {
-   case CTLPI_DISPLAY_FORMAT_LUM32F: return sizeof(float);
-   case CTLPI_DISPLAY_FORMAT_SRGB888: return 3;
-   case CTLPI_DISPLAY_FORMAT_SRGB565: return 2;
-   default: return 0;
-   }
-}
-
-const char* FormatName(unsigned int format)
-{
-   switch (format)
-   {
-   case CTLPI_DISPLAY_FORMAT_LUM32F: return "lum32f";
-   case CTLPI_DISPLAY_FORMAT_SRGB888: return "srgb888";
-   case CTLPI_DISPLAY_FORMAT_SRGB565: return "srgb565";
-   default: return "?";
-   }
-}
-
-// LUM32F is linear; an sRGB output needs it encoded.
-float LinearToSrgb(float v)
-{
-   return v <= 0.0031308f ? 12.92f * v : 1.055f * std::pow(v, 1.f / 2.4f) - 0.055f;
-}
-
 std::string Describe(const DisplaySrcId& s)
 {
    return "[endpointId="s + std::to_string(s.id.endpointId) + "." + std::to_string(s.id.resId) + ", " + std::to_string(s.width) + "x"
-      + std::to_string(s.height) + ", " + FormatName(s.frameFormat) + "]";
+      + std::to_string(s.height) + ", " + DotFormat::Name(s.frameFormat) + "]";
 }
 
 }
@@ -271,7 +245,7 @@ std::vector<DmdOverlay::Target> DmdOverlay::Desired() const
    {
       if (s.id.endpointId != controller || s.GetRenderFrame == nullptr)
          continue;
-      if (s.frameFormat != CTLPI_DISPLAY_FORMAT_LUM32F && s.frameFormat != CTLPI_DISPLAY_FORMAT_SRGB888)
+      if (!DotFormat::IsControllerFormat(s.frameFormat))
          continue;
       if (root == nullptr || s.width * s.height > root->width * root->height)
          root = &s;
@@ -289,7 +263,7 @@ std::vector<DmdOverlay::Target> DmdOverlay::Desired() const
    for (const uint64_t id : Chain::Targets(chain, root->id.id))
    {
       const auto node = std::find_if(all.begin(), all.end(), [id](const DisplaySrcId& s) { return s.id.id == id; });
-      if (node->GetRenderFrame == nullptr || BytesPerPixel(node->frameFormat) == 0 || node->width == 0 || node->height == 0)
+      if (node->GetRenderFrame == nullptr || DotFormat::BytesPerPixel(node->frameFormat) == 0 || node->width == 0 || node->height == 0)
          continue;
       Target t;
       t.source = *node;
@@ -422,11 +396,11 @@ std::unique_ptr<DmdOverlay::Entry> DmdOverlay::MakeEntry(const Target& t)
    auto e = std::make_unique<Entry>();
    e->target = t;
    e->owner = this;
-   e->bytesPerPixel = BytesPerPixel(t.source.frameFormat);
+   e->bytesPerPixel = DotFormat::BytesPerPixel(t.source.frameFormat);
    const size_t n = static_cast<size_t>(t.source.width) * t.source.height;
    for (std::vector<uint8_t>& b : e->out)
-      b.assign(n * e->bytesPerPixel, 0);
-   e->dark.assign(n * e->bytesPerPixel, 0);
+      b = DotFormat::BlackFrame(t.source.frameFormat, n);
+   e->dark = DotFormat::BlackFrame(t.source.frameFormat, n);
    if (t.identify)
       e->idBlank.assign(n, 0);
 
@@ -609,31 +583,13 @@ const void* DmdOverlay::Composite(Entry& e, const DisplayFrame& src, const Overl
    if (!overlay && !sweep.Wiping())
       return out.data();
 
-   float lum[128];
+   const unsigned int format = t.source.frameFormat;
+   const size_t dotSize = e.bytesPerPixel;
+   uint8_t dots[128][4];
    const Overlay::Platform platform = static_cast<Overlay::Platform>(e.platform);
    for (int v = 0; v < 128; v++)
-      lum[v] = Overlay::Luminance(platform, static_cast<uint8_t>(v), t.sixteenShades);
-
-   const unsigned int format = t.source.frameFormat;
-   uint8_t srgb8[128];
-   uint16_t srgb565[128];
-   if (format != CTLPI_DISPLAY_FORMAT_LUM32F)
-      for (int v = 0; v < 128; v++)
-      {
-         const float s = std::clamp(LinearToSrgb(lum[v]), 0.f, 1.f);
-         srgb8[v] = static_cast<uint8_t>(s * 255.f + 0.5f);
-         const uint16_t r = static_cast<uint16_t>(s * 31.f + 0.5f), g = static_cast<uint16_t>(s * 63.f + 0.5f);
-         srgb565[v] = static_cast<uint16_t>((r << 11) | (g << 5) | r);
-      }
-   const auto put = [&](size_t i, uint8_t v)
-   {
-      switch (format)
-      {
-      case CTLPI_DISPLAY_FORMAT_LUM32F: std::memcpy(out.data() + i * sizeof(float), &lum[v], sizeof(float)); break;
-      case CTLPI_DISPLAY_FORMAT_SRGB888: out[i * 3] = out[i * 3 + 1] = out[i * 3 + 2] = srgb8[v]; break;
-      default: std::memcpy(out.data() + i * 2, &srgb565[v], 2); break;
-      }
-   };
+      DotFormat::EncodeWhite(format, Overlay::Luminance(platform, static_cast<uint8_t>(v), t.sixteenShades), dots[v]);
+   const auto put = [&](size_t i, uint8_t v) { std::memcpy(out.data() + i * dotSize, dots[v], dotSize); };
 
    // Every output dot maps to the base dot it covers; on the controller's display that is itself.
    for (uint32_t y = 0; y < H; y++)

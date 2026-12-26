@@ -55,6 +55,7 @@ add_library(scorbit-transport STATIC
    src/MemoryBridge.h
    src/MemoryBridge.cpp
    src/OverlaidFrame.h
+   src/DotFormat.h
    src/OverlayPlacement.h
    src/OverlayState.h
    src/OverlayTransition.h
@@ -101,6 +102,7 @@ add_library(plugin-scorbit MODULE
    src/DmdTap.cpp
    src/DmdOverlay.h
    src/DmdOverlay.cpp
+   src/DotFormat.h
    src/OverlayPlacement.h
    src/VpxSessionSource.h
    src/VpxSessionSource.cpp

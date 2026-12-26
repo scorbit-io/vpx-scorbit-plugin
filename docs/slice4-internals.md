@@ -42,6 +42,7 @@ The override therefore follows these rules (`src/DmdOverlay.*`, `src/OverrideCha
 - **Coloured table (Serum, VNI):**
   - The plugin overrides **every** colouriser output, each at its own size and format, scaling the
     placement to match. Serum v2 publishes 32- and 64-row SRGB565 outputs.
+    VNI publishes SBGRA8888 from VPX 10.9 RC2, and SRGB888 before.
   - **Never a sibling.** After every `ON_SRC_CHG` the plugin leaves the override chain from the
     controller unbranched, with its own override at every leaf. When another source overrides the
     same parent as ours, our override moves below it, never beside it. `ResURIResolver` takes the

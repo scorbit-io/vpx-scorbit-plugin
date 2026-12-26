@@ -93,6 +93,7 @@ struct BannerView
 {
    int mode = 0;          // VPX's ViewLayoutMode: 0 legacy, 1 camera, 2 window
    float rotation = 0.f;  // degrees
+   bool applied = false;  // rotation is the one on screen, window mode's turn included (VPX 10.9 RC1)
 
    bool operator==(const BannerView&) const = default;
 };
@@ -103,7 +104,7 @@ struct BannerView
 // bottom and reads the right way up on a cabinet (SB-7681).
 inline int BannerQuarterTurns(const BannerView& view, double areaWidth, double areaHeight)
 {
-   if (view.mode == 2)
+   if (view.mode == 2 && !view.applied)
    {
       const int rotation = static_cast<int>(view.rotation) % 360;
       return ((areaWidth < areaHeight ? 0 : 3) + (rotation < 0 ? rotation + 360 : rotation) / 90) % 4;

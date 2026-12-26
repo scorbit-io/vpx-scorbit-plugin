@@ -172,6 +172,8 @@ private:
 
    // The playfield's view while a table plays, for turning the banner with it.
    BannerView ActiveView();
+   // VPX reports the rotation it applies, not the view's setting.
+   bool HostAppliesRotation() const;
 
    const MsgPluginAPI* const m_msgApi;
    const uint32_t m_endpointId;
@@ -188,6 +190,7 @@ private:
    const unsigned int m_readMemoryMsgId;
    const unsigned int m_writeMemoryMsgId;
    const unsigned int m_machineStateMsgId;
+   const unsigned int m_displayFormatsMsgId;
 
    std::atomic<uint64_t> m_renderedFrame { 0 };
    std::atomic<bool> m_playerRunning { false };

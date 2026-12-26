@@ -45,6 +45,7 @@ VpxSessionSource::VpxSessionSource(const MsgPluginAPI* msgApi, uint32_t endpoint
    , m_readMemoryMsgId(msgApi->GetMsgID(PMPI_NAMESPACE, PMPI_READ_MEMORY))
    , m_writeMemoryMsgId(msgApi->GetMsgID(PMPI_NAMESPACE, PMPI_WRITE_MEMORY))
    , m_machineStateMsgId(msgApi->GetMsgID(PMPI_NAMESPACE, PMPI_GET_MACHINE_STATE))
+   , m_displayFormatsMsgId(msgApi->GetMsgID(CTLPI_NAMESPACE, "GetDisplayFormats:1"))
    , m_notifier(std::chrono::steady_clock::now())
 {
    // A plugin that never had a session lost it now, as the notifier counts it, so the light waits out the same grace.
@@ -61,6 +62,7 @@ VpxSessionSource::~VpxSessionSource()
    m_msgApi->UnsubscribeMsg(m_prepareFrameMsgId, OnPrepareFrame, this);
    m_msgApi->UnsubscribeMsg(m_gameEndMsgId, OnGameEnd, this);
    m_msgApi->UnsubscribeMsg(m_gameStartMsgId, OnGameStart, this);
+   m_msgApi->ReleaseMsgID(m_displayFormatsMsgId);
    m_msgApi->ReleaseMsgID(m_machineStateMsgId);
    m_msgApi->ReleaseMsgID(m_writeMemoryMsgId);
    m_msgApi->ReleaseMsgID(m_readMemoryMsgId);
@@ -296,6 +298,16 @@ void VpxSessionSource::ReportShown(uint16_t code, const std::string& text)
       m_diag.Report(code, text);
 }
 
+// VPX gives plugins no version, so this goes by a query that hosts from 10.9 RC3 answer. 10.8.1 and
+// the 10.9 betas don't, and report the setting. RC1 and RC2 apply it without answering, so a
+// window-mode banner is upside down there; RC3 replaced them.
+bool VpxSessionSource::HostAppliesRotation() const
+{
+   unsigned int formats = 0; // GetDisplayFormatsMsg, which our pinned headers predate
+   m_msgApi->BroadcastMsg(m_endpointId, m_displayFormatsMsgId, &formats);
+   return formats != 0;
+}
+
 BannerView VpxSessionSource::ActiveView()
 {
    BannerView view;
@@ -304,11 +316,11 @@ BannerView VpxSessionSource::ActiveView()
    {
       VPXViewSetupDef setup { };
       m_vpxApi->GetActiveViewSetup(&setup);
-      view = { setup.viewMode, setup.viewportRotation };
+      view = { setup.viewMode, setup.viewportRotation, HostAppliesRotation() };
    }
    if (!(view == m_loggedView))
    {
-      LOGI("Status banner: view mode " + std::to_string(view.mode) + ", rotation " + std::to_string(view.rotation));
+      LOGI("Status banner: view mode " + std::to_string(view.mode) + ", rotation " + std::to_string(view.rotation) + (view.applied ? " as applied" : " as set"));
       m_loggedView = view;
    }
    return view;

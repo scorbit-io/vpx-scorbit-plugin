@@ -743,6 +743,12 @@ void TestBannerTurnsWithTheView()
    CHECK(BannerQuarterTurns({ 2, 0.f }, 1920, 1080) == 3);
    CHECK(BannerQuarterTurns({ 2, 90.f }, 1920, 1080) == 0);
    CHECK(BannerQuarterTurns({ 2, 180.f }, 1080, 1920) == 2);
+   // From 10.9 RC1 VPX reports the turn it applied: window mode's 270 is already in it.
+   CHECK(BannerQuarterTurns({ 2, 270.f, true }, 1920, 1080) == 3);
+   CHECK(BannerQuarterTurns({ 2, 0.f, true }, 1920, 1080) == 0);
+   CHECK(BannerQuarterTurns({ 2, 0.f, true }, 1080, 1920) == 0);
+   CHECK(BannerQuarterTurns({ 1, 270.f, true }, 1920, 1080) == 3);
+   CHECK_MSG(!(BannerView { 2, 0.f, true } == BannerView { 2, 0.f }), "a change of meaning is logged");
 
    double w = 0, h = 0;
    BannerPlayfieldSize(1, 1920, 1080, w, h);
